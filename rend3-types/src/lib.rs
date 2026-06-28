@@ -96,20 +96,16 @@ struct ResourceHandleRefcount<T> {
     deindexer: Box<dyn Fn(RawResourceHandle<T>) + Send + Sync + 'static>,
     #[cfg(target_arch = "wasm32")]
     deindexer: Box<dyn Fn(RawResourceHandle<T>) + 'static>,
-
 }
 
 impl<T> ResourceHandleRefcount<T> {
     /// Usual new fn
     pub fn new(destroy_fn: impl Fn(RawResourceHandle<T>) + WasmNotSend + WasmNotSync + 'static, idx: usize) -> Self {
-        Self {
-            deindexer: Box::new(destroy_fn),
-            raw: RawResourceHandle { idx, _phantom: PhantomData },
-        }
+        Self { deindexer: Box::new(destroy_fn), raw: RawResourceHandle { idx, _phantom: PhantomData } }
     }
-    
+
     /// Get the raw resource handle
-    pub fn get_raw(&self) -> RawResourceHandle<T>{
+    pub fn get_raw(&self) -> RawResourceHandle<T> {
         self.raw
     }
 }
@@ -138,13 +134,13 @@ pub struct ResourceHandle<T> {
     /// need to phone home. We're just reusing
     /// the allocation for both refcount and function
     /// purposes.
-/*
-    #[cfg(not(target_arch = "wasm32"))]
-    refcount: Arc<dyn Fn(RawResourceHandle<T>) + Send + Sync>,
-    #[cfg(target_arch = "wasm32")]
-    refcount: Arc<dyn Fn(RawResourceHandle<T>)>,
-    raw: RawResourceHandle<T>,
-*/
+    /*
+        #[cfg(not(target_arch = "wasm32"))]
+        refcount: Arc<dyn Fn(RawResourceHandle<T>) + Send + Sync>,
+        #[cfg(target_arch = "wasm32")]
+        refcount: Arc<dyn Fn(RawResourceHandle<T>)>,
+        raw: RawResourceHandle<T>,
+    */
     /// Deindexer and its index
     refcount: Arc<ResourceHandleRefcount<T>>,
     /// Dummy to prevent using wrong type
@@ -1158,13 +1154,14 @@ pub enum CameraProjection {
         vfov: f32,
         /// Near plane distance. All projection uses a infinite far plane.
         near: f32,
+        far: Option<f32>,
     },
     Raw(Mat4),
 }
 
 impl Default for CameraProjection {
     fn default() -> Self {
-        Self::Perspective { vfov: 60.0, near: 0.1 }
+        Self::Perspective { vfov: 60.0, near: 0.1, far: None }
     }
 }
 

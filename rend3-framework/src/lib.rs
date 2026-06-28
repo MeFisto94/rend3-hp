@@ -12,7 +12,7 @@ use wgpu::{Instance, PresentMode, SurfaceError};
 use winit::{
     error::EventLoopError,
     event::Event,
-    event_loop::{ControlFlow, EventLoop, ActiveEventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     window::{Window, WindowAttributes},
 };
 
@@ -278,107 +278,104 @@ pub async fn async_start<A: App<T> + 'static, T: 'static>(mut app: A, window_att
 
     // On native this is a result, but on wasm it's a unit type.
     #[allow(clippy::let_unit_value)]
-    let _ = (event_loop_function)(
-        event_loop,
-        move |event: Event<T>, event_loop_window_target: &ActiveEventLoop| {
-            let mut control_flow = event_loop_window_target.control_flow();
-            if let Some(suspend) =
-                handle_surface(&app, &window, &event, &iad.instance, &mut surface, &renderer, &mut stored_surface_info)
-            {
-                suspended = suspend;
-            }
+    let _ = (event_loop_function)(event_loop, move |event: Event<T>, event_loop_window_target: &ActiveEventLoop| {
+        let mut control_flow = event_loop_window_target.control_flow();
+        if let Some(suspend) =
+            handle_surface(&app, &window, &event, &iad.instance, &mut surface, &renderer, &mut stored_surface_info)
+        {
+            suspended = suspend;
+        }
 
-            // We move to Wait when we get suspended so we don't spin at 50k FPS.
-            match event {
-                Event::Suspended => {
-                    control_flow = ControlFlow::Wait;
-                }
-                Event::Resumed => {
-                    control_flow = last_user_control_mode;
-                }
-                _ => {}
+        // We move to Wait when we get suspended so we don't spin at 50k FPS.
+        match event {
+            Event::Suspended => {
+                control_flow = ControlFlow::Wait;
             }
+            Event::Resumed => {
+                control_flow = last_user_control_mode;
+            }
+            _ => {}
+        }
 
-            // Close button was clicked, we should close.
-            if let winit::event::Event::WindowEvent { event: winit::event::WindowEvent::CloseRequested, .. } = event {
-                event_loop_window_target.exit();
+        // Close button was clicked, we should close.
+        if let winit::event::Event::WindowEvent { event: winit::event::WindowEvent::CloseRequested, .. } = event {
+            event_loop_window_target.exit();
+            return;
+        }
+
+        // We need to block all updates
+        if let Event::WindowEvent { window_id: _, event: winit::event::WindowEvent::RedrawRequested } = event {
+            if suspended {
                 return;
             }
 
-            // We need to block all updates
-            if let Event::WindowEvent { window_id: _, event: winit::event::WindowEvent::RedrawRequested } = event {
-                if suspended {
+            let Some(surface) = surface.as_ref() else {
+                return;
+            };
+
+            if stored_surface_info.requires_reconfigure {
+                rend3::configure_surface(
+                    surface,
+                    &renderer.device,
+                    format,
+                    stored_surface_info.size,
+                    stored_surface_info.present_mode,
+                );
+                stored_surface_info.requires_reconfigure = false;
+            }
+
+            let surface_texture = match surface.get_current_texture() {
+                Ok(texture) => texture,
+                Err(SurfaceError::Outdated) => {
+                    stored_surface_info.requires_reconfigure = true;
                     return;
                 }
-
-                let Some(surface) = surface.as_ref() else {
+                Err(SurfaceError::Timeout) => {
                     return;
-                };
-
-                if stored_surface_info.requires_reconfigure {
-                    rend3::configure_surface(
-                        surface,
-                        &renderer.device,
-                        format,
-                        stored_surface_info.size,
-                        stored_surface_info.present_mode,
-                    );
-                    stored_surface_info.requires_reconfigure = false;
                 }
+                Err(SurfaceError::OutOfMemory | SurfaceError::Lost) => panic!("Surface OOM"),
+            };
 
-                let surface_texture = match surface.get_current_texture() {
-                    Ok(texture) => texture,
-                    Err(SurfaceError::Outdated) => {
-                        stored_surface_info.requires_reconfigure = true;
-                        return;
-                    }
-                    Err(SurfaceError::Timeout) => {
-                        return;
-                    }
-                    Err(SurfaceError::OutOfMemory | SurfaceError::Lost) => panic!("Surface OOM"),
-                };
+            let current_time = web_time::Instant::now();
+            let delta_t_seconds = (current_time - previous_time).as_secs_f32();
+            previous_time = current_time;
 
-                let current_time = web_time::Instant::now();
-                let delta_t_seconds = (current_time - previous_time).as_secs_f32();
-                previous_time = current_time;
+            app.handle_redraw(RedrawContext {
+                window: Some(&window),
+                renderer: &renderer,
+                routines: &routines,
+                base_rendergraph: &base_rendergraph,
+                surface_texture: &surface_texture.texture,
+                resolution: stored_surface_info.size,
+                control_flow: &mut |c: ControlFlow| {
+                    control_flow = c;
+                    last_user_control_mode = c;
+                },
+                event_loop_window_target: Some(event_loop_window_target),
+                delta_t_seconds,
+            });
 
-                app.handle_redraw(RedrawContext {
+            surface_texture.present();
+
+            app.handle_redraw_done(&window); // standard action is to redraw, but that can be overridden.
+        } else {
+            app.handle_event(
+                EventContext {
                     window: Some(&window),
                     renderer: &renderer,
                     routines: &routines,
                     base_rendergraph: &base_rendergraph,
-                    surface_texture: &surface_texture.texture,
                     resolution: stored_surface_info.size,
                     control_flow: &mut |c: ControlFlow| {
                         control_flow = c;
                         last_user_control_mode = c;
                     },
-                    event_loop_window_target: Some(event_loop_window_target),
-                    delta_t_seconds,
-                });
-
-                surface_texture.present();
-
-                app.handle_redraw_done(&window); // standard action is to redraw, but that can be overridden.
-            } else {
-                app.handle_event(
-                    EventContext {
-                        window: Some(&window),
-                        renderer: &renderer,
-                        routines: &routines,
-                        base_rendergraph: &base_rendergraph,
-                        resolution: stored_surface_info.size,
-                        control_flow: &mut |c: ControlFlow| {
-                            control_flow = c;
-                            last_user_control_mode = c;
-                        },
-                        event_loop_window_target,
-                    },
-                    event,
-                );
-            }
-        },
-    );
+                    event_loop_window_target,
+                },
+                event,
+            );
+        }
+    });
 }
 
 struct StoredSurfaceInfo {

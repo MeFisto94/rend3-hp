@@ -4,8 +4,11 @@
 
 use std::{cmp::Ordering, marker::PhantomData, sync::Arc};
 
+use crate::common::{CameraSpecifier, PerMaterialArchetypeInterface, WholeFrameInterfaces};
+use crate::uniforms::PerCameraUniform;
 use arrayvec::ArrayVec;
 use encase::{ShaderSize, StorageBuffer};
+use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use rend3::graph::{NodeExecutionContext, RenderGraphNodeBuilder};
 use rend3::{
@@ -22,9 +25,6 @@ use wgpu::{
     PrimitiveState, PrimitiveTopology, RenderPass, RenderPipeline, RenderPipelineDescriptor, ShaderModule,
     StencilState, TextureFormat, VertexState,
 };
-
-use crate::common::{CameraSpecifier, PerMaterialArchetypeInterface, WholeFrameInterfaces};
-use crate::uniforms::PerCameraUniform;
 
 /// This structure is unused.
 #[allow(dead_code)] // This structure is never constructed
@@ -194,7 +194,8 @@ impl<M: Material> ForwardRoutine<M> {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: true,
             }));
-            {   profiling::scope!("Mapping GPU memory");
+            {
+                profiling::scope!("Mapping GPU memory");
                 let mut mapping = per_camera_uniform_buffer.slice(..).get_mapped_range_mut();
                 StorageBuffer::new(&mut *mapping).write(&per_camera_uniform_values).unwrap();
                 drop(mapping);
@@ -229,25 +230,36 @@ impl<M: Material> ForwardRoutine<M> {
             build_encoder(&mut ctx, &mut rpass, t);
 
             profiling::scope!("Binding/drawing");
-            for (idx, object) in objects.into_iter() {
-                let material = archetype_view.material(*object.material_handle);
+            for (material_handle, objects) in objects.into_iter().into_group_map_by(|(_, o)| *o.material_handle) {
+                let material = archetype_view.material(material_handle);
                 if material.inner.key() != self.material_key {
                     continue;
                 }
-                {   //////profiling::scope!("Binding"); //  Can't leave this enabled; major slowdown.
+
+                {
+                    //////profiling::scope!("Binding"); //  Can't leave this enabled; major slowdown.
                     // If we're in cpu driven mode, we need to update the texture bind group.
                     if ctx.renderer.profile.is_cpu_driven() {
                         let texture_bind_group = material.bind_group_index.into_cpu();
-                        rpass.set_bind_group(2, ctx.data_core.material_manager.texture_bind_group(texture_bind_group), &[]);
+                        rpass.set_bind_group(
+                            2,
+                            ctx.data_core.material_manager.texture_bind_group(texture_bind_group),
+                            &[],
+                        );
                     }
                     rpass.set_bind_group(1, Some(&*per_material_bg), &[]);
                 }
-                {   //////profiling::scope!("Drawing"); //  Can't leave this enabled; major slowdown.
-                    rpass.draw_indexed(
-                        object.inner.first_index..object.inner.first_index + object.inner.index_count,
-                        0,
-                        idx.idx as u32..idx.idx as u32 + 1,
-                    )   
+
+                for (idx, object) in objects {
+                    {
+                        //////profiling::scope!("Drawing"); //  Can't leave this enabled; major slowdown.
+                        rpass.draw_indexed(
+                            object.inner.first_index..object.inner.first_index + object.inner.index_count,
+                            0,
+                            idx.idx as u32..idx.idx as u32 + 1,
+                        )
+                        // TODO: Sadly we can't increment the instances as they aren't uploaded in order.
+                    }
                 }
             }
         });
@@ -409,7 +421,7 @@ fn build_forward_pipeline_inner<M: Material>(
             compilation_options: PipelineCompilationOptions::default(), // use default WGPU options. New in WGPU 0.20 (JN)
         }),
         multiview: None,
-        cache: None,    // (JN) no cache used
+        cache: None, // (JN) no cache used
     };
     if let Some(desc_callback) = args.descriptor_callback {
         desc_callback(&mut desc, &mut render_targets);

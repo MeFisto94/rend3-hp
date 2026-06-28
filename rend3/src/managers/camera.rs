@@ -95,13 +95,23 @@ fn compute_projection_matrix(data: Camera, handedness: Handedness, aspect_ratio:
                 Mat4::orthographic_rh(-half.x, half.x, -half.y, half.y, half.z, -half.z)
             }
         }
-        CameraProjection::Perspective { vfov, near } => {
-            if handedness == Handedness::Left {
-                Mat4::perspective_infinite_reverse_lh(vfov.to_radians(), aspect_ratio, near)
-            } else {
-                Mat4::perspective_infinite_reverse_rh(vfov.to_radians(), aspect_ratio, near)
+        CameraProjection::Perspective { vfov, near, far } => match far {
+            None => {
+                if handedness == Handedness::Left {
+                    Mat4::perspective_infinite_reverse_lh(vfov.to_radians(), aspect_ratio, near)
+                } else {
+                    Mat4::perspective_infinite_reverse_rh(vfov.to_radians(), aspect_ratio, near)
+                }
             }
-        }
+            // TODO: This doesn't seem to work, at least not for the depth.
+            Some(far_plane) => {
+                if handedness == Handedness::Left {
+                    Mat4::perspective_lh(vfov.to_radians(), aspect_ratio, far_plane, near)
+                } else {
+                    Mat4::perspective_rh(vfov.to_radians(), aspect_ratio, far_plane, near)
+                }
+            }
+        },
         CameraProjection::Raw(proj) => proj,
     }
 }

@@ -121,7 +121,7 @@ impl<T: 'static> TextureManager<T> {
         };
 
         let desc = TextureDescriptor {
-            label: None,
+            label: texture.label.map(|s| &*s.leak()), // TODO: memory leak.
             size,
             mip_level_count,
             sample_count: 1,
