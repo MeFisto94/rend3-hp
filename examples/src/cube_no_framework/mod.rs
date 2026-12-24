@@ -107,7 +107,7 @@ pub fn main() {
     rend3_routine::builtin_shaders(&mut spp);
 
     // Create the base rendergraph.
-    let base_rendergraph = rend3_routine::base::BaseRenderGraph::new(&renderer, &spp);
+    let base_rendergraph = rend3_routine::base::BaseRenderGraph::new(&renderer, &spp, 1);
 
     let mut data_core = renderer.data_core.lock();
     let pbr_routine =

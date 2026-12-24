@@ -26,7 +26,7 @@ pub async fn test_app<A: App<T>, T: 'static>(mut config: TestConfiguration<A>) -
     let mut spp = rend3::ShaderPreProcessor::new();
     rend3_routine::builtin_shaders(&mut spp);
 
-    let base_rendergraph = config.app.create_base_rendergraph(&renderer, &spp);
+    let base_rendergraph = config.app.create_base_rendergraph(&renderer, &mut spp);
     let mut data_core = renderer.data_core.lock();
     let routines = Arc::new(DefaultRoutines {
         pbr: Mutex::new(rend3_routine::pbr::PbrRoutine::new(

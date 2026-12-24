@@ -81,7 +81,7 @@ impl TestRunnerBuilder {
         let mut spp = rend3::ShaderPreProcessor::new();
         rend3_routine::builtin_shaders(&mut spp);
 
-        let base_rendergraph = BaseRenderGraph::new(&renderer, &spp);
+        let base_rendergraph = BaseRenderGraph::new(&renderer, &spp, 1);
 
         let pbr = PbrRoutine::new(&renderer, &mut renderer.data_core.lock(), &spp, &base_rendergraph.interfaces);
         let tonemapping =
