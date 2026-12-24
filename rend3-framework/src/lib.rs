@@ -1,6 +1,6 @@
 #![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use glam::UVec2;
 use rend3::{
@@ -10,10 +10,11 @@ use rend3::{
 use rend3_routine::base::BaseRenderGraph;
 use wgpu::{CurrentSurfaceTexture, Instance, PresentMode};
 use winit::{
+    application::ApplicationHandler,
     error::EventLoopError,
-    event::Event,
+    event::{DeviceEvent, DeviceId, Event, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowAttributes},
+    window::{Window, WindowAttributes, WindowId},
 };
 
 mod assets;
@@ -88,8 +89,10 @@ pub trait App<T: 'static = ()> {
         profiling::scope!("creating window");
 
         let event_loop = EventLoop::with_user_event().build()?;
-        //////let window = builder.build(&event_loop).expect("Could not build window");
-        let window = event_loop.create_window(window_attributes).expect("Could not build window"); // (JN) for winit 0.30
+        // The setup needs the window before the event loop runs. This has to change with winit 0.31, which only allows
+        // to create windows from within the event loop.
+        #[allow(deprecated)]
+        let window = event_loop.create_window(window_attributes).expect("Could not build window");
 
         #[cfg(target_arch = "wasm32")]
         {
@@ -191,7 +194,7 @@ pub async fn async_start<A: App<T> + 'static, T: 'static>(mut app: A, window_att
     //
     // Android has to defer the surface until `Resumed` is fired. This doesn't fire
     // on other platforms though :|
-    let mut surface = if cfg!(target_os = "android") {
+    let surface = if cfg!(target_os = "android") {
         None
     } else {
         Some(Arc::new(iad.instance.create_surface(window.clone()).unwrap()))
@@ -255,131 +258,229 @@ pub async fn async_start<A: App<T> + 'static, T: 'static>(mut app: A, window_att
     // We're ready, so lets make things visible
     window.set_visible(true);
 
-    let mut suspended = cfg!(target_os = "android");
-    let mut last_user_control_mode = ControlFlow::Wait;
-    let mut stored_surface_info = StoredSurfaceInfo {
+    let surface_info = StoredSurfaceInfo {
         size: glam::UVec2::new(window_size.width, window_size.height),
         scale_factor: app.scale_factor(),
         sample_count: app.sample_count(),
         present_mode: app.present_mode(),
         requires_reconfigure: true,
+        minimized: false,
+    };
+
+    let handler = AppHandler {
+        app,
+        window,
+        instance: iad.instance,
+        surface,
+        format,
+        surface_info,
+        renderer,
+        routines,
+        base_rendergraph,
+        suspended: cfg!(target_os = "android"),
+        redraw_skipped: false,
+        previous_time: web_time::Instant::now(),
+        _phantom: PhantomData,
     };
 
     cfg_if::cfg_if! {
         if #[cfg(target_arch = "wasm32")] {
             use winit::platform::web::EventLoopExtWebSys;
-            let event_loop_function = EventLoop::spawn;
+            event_loop.spawn_app(handler);
         } else {
-            let event_loop_function = EventLoop::run;
+            let mut handler = handler;
+            let _ = event_loop.run_app(&mut handler);
+        }
+    }
+}
+
+/// Runs an [`App`] within the event loop of winit.
+struct AppHandler<A, T: 'static> {
+    app: A,
+    window: Arc<Window>,
+    instance: Arc<Instance>,
+    /// `None` while the application is suspended.
+    surface: Option<Arc<Surface<'static>>>,
+    format: TextureFormat,
+    surface_info: StoredSurfaceInfo,
+    renderer: Arc<Renderer>,
+    routines: Arc<DefaultRoutines>,
+    base_rendergraph: BaseRenderGraph,
+    suspended: bool,
+    /// A redraw was requested while there was nothing to draw to.
+    redraw_skipped: bool,
+    previous_time: web_time::Instant,
+    _phantom: PhantomData<fn() -> T>,
+}
+
+impl<A: App<T>, T: 'static> AppHandler<A, T> {
+    fn handle_event(&mut self, event_loop: &ActiveEventLoop, event: Event<T>) {
+        self.handle_surface(&event);
+
+        match event {
+            // Close button was clicked, we should close.
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => event_loop.exit(),
+            Event::WindowEvent { event: WindowEvent::RedrawRequested, .. } => self.handle_redraw(event_loop),
+            event => self.app.handle_event(
+                EventContext {
+                    window: Some(&self.window),
+                    renderer: &self.renderer,
+                    routines: &self.routines,
+                    base_rendergraph: &self.base_rendergraph,
+                    resolution: self.surface_info.size,
+                    // TODO: This doesn't have an effect.
+                    control_flow: &mut |_: ControlFlow| {},
+                    event_loop_window_target: event_loop,
+                },
+                event,
+            ),
         }
     }
 
-    let mut previous_time = web_time::Instant::now();
+    fn handle_redraw(&mut self, event_loop: &ActiveEventLoop) {
+        let surface = match self.surface.as_ref() {
+            Some(surface) if !self.suspended && !self.surface_info.minimized => surface,
+            _ => {
+                self.redraw_skipped = true;
+                return;
+            }
+        };
 
-    // On native this is a result, but on wasm it's a unit type.
-    #[allow(clippy::let_unit_value)]
-    let _ = (event_loop_function)(event_loop, move |event: Event<T>, event_loop_window_target: &ActiveEventLoop| {
-        let mut control_flow = event_loop_window_target.control_flow();
-        if let Some(suspend) =
-            handle_surface(&app, &window, &event, &iad.instance, &mut surface, &renderer, &mut stored_surface_info)
-        {
-            suspended = suspend;
+        if self.surface_info.requires_reconfigure {
+            rend3::configure_surface(
+                surface,
+                &self.renderer.device,
+                self.format,
+                self.surface_info.size,
+                self.surface_info.present_mode,
+            );
+            self.surface_info.requires_reconfigure = false;
         }
 
-        // We move to Wait when we get suspended so we don't spin at 50k FPS.
-        match event {
-            Event::Suspended => {
-                control_flow = ControlFlow::Wait;
+        let surface_texture = match surface.get_current_texture() {
+            CurrentSurfaceTexture::Success(texture) | CurrentSurfaceTexture::Suboptimal(texture) => texture,
+            CurrentSurfaceTexture::Outdated => {
+                self.surface_info.requires_reconfigure = true;
+                self.window.request_redraw();
+                return;
             }
+            CurrentSurfaceTexture::Timeout => {
+                self.window.request_redraw();
+                return;
+            }
+            CurrentSurfaceTexture::Occluded => {
+                self.redraw_skipped = true;
+                return;
+            }
+            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => panic!("Surface lost"),
+        };
+
+        let current_time = web_time::Instant::now();
+        let delta_t_seconds = (current_time - self.previous_time).as_secs_f32();
+        self.previous_time = current_time;
+
+        self.app.handle_redraw(RedrawContext {
+            window: Some(&self.window),
+            renderer: &self.renderer,
+            routines: &self.routines,
+            base_rendergraph: &self.base_rendergraph,
+            surface_texture: &surface_texture.texture,
+            resolution: self.surface_info.size,
+            // TODO: This doesn't have an effect.
+            control_flow: &mut |_: ControlFlow| {},
+            event_loop_window_target: Some(event_loop),
+            delta_t_seconds,
+        });
+
+        self.renderer.queue.present(surface_texture);
+
+        self.app.handle_redraw_done(&self.window); // standard action is to redraw, but that can be overridden.
+    }
+
+    fn handle_surface(&mut self, event: &Event<T>) {
+        match *event {
             Event::Resumed => {
-                control_flow = last_user_control_mode;
+                if self.surface.is_none() {
+                    self.surface = Some(Arc::new(self.instance.create_surface(self.window.clone()).unwrap()));
+                    self.surface_info.requires_reconfigure = true;
+                }
+                self.suspended = false;
+                self.repeat_skipped_redraw();
+            }
+            Event::Suspended => {
+                self.surface = None;
+                self.suspended = true;
+            }
+            Event::WindowEvent { event: WindowEvent::Occluded(false), .. } => self.repeat_skipped_redraw(),
+            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
+                log::debug!("resize {:?}", size);
+                let size = UVec2::new(size.width, size.height);
+
+                self.surface_info.minimized = size.x == 0 || size.y == 0;
+                if self.surface_info.minimized {
+                    return;
+                }
+
+                self.surface_info.size = size;
+                self.surface_info.scale_factor = self.app.scale_factor();
+                self.surface_info.sample_count = self.app.sample_count();
+                self.surface_info.present_mode = self.app.present_mode();
+                self.surface_info.requires_reconfigure = true;
+
+                // Tell the renderer about the new aspect ratio.
+                self.renderer.set_aspect_ratio(size.x as f32 / size.y as f32);
+
+                self.repeat_skipped_redraw();
             }
             _ => {}
         }
+    }
 
-        // Close button was clicked, we should close.
-        if let winit::event::Event::WindowEvent { event: winit::event::WindowEvent::CloseRequested, .. } = event {
-            event_loop_window_target.exit();
-            return;
+    /// Applications usually request the next redraw when they are done with the current one. If one is lost, they would
+    /// stop to draw.
+    fn repeat_skipped_redraw(&mut self) {
+        if std::mem::take(&mut self.redraw_skipped) {
+            self.window.request_redraw();
         }
+    }
+}
 
-        // We need to block all updates
-        if let Event::WindowEvent { window_id: _, event: winit::event::WindowEvent::RedrawRequested } = event {
-            if suspended {
-                return;
-            }
+impl<A: App<T>, T: 'static> ApplicationHandler<T> for AppHandler<A, T> {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.handle_event(event_loop, Event::NewEvents(cause));
+    }
 
-            let Some(surface) = surface.as_ref() else {
-                return;
-            };
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.handle_event(event_loop, Event::Resumed);
+    }
 
-            if stored_surface_info.requires_reconfigure {
-                rend3::configure_surface(
-                    surface,
-                    &renderer.device,
-                    format,
-                    stored_surface_info.size,
-                    stored_surface_info.present_mode,
-                );
-                stored_surface_info.requires_reconfigure = false;
-            }
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: T) {
+        self.handle_event(event_loop, Event::UserEvent(event));
+    }
 
-            let surface_texture = match surface.get_current_texture() {
-                CurrentSurfaceTexture::Success(texture) => texture,
-                CurrentSurfaceTexture::Suboptimal(texture) => {
-                    stored_surface_info.requires_reconfigure = true;
-                    texture
-                }
-                CurrentSurfaceTexture::Outdated => {
-                    stored_surface_info.requires_reconfigure = true;
-                    return;
-                }
-                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => {
-                    return;
-                }
-                CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => panic!("Surface lost"),
-            };
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+        self.handle_event(event_loop, Event::WindowEvent { window_id, event });
+    }
 
-            let current_time = web_time::Instant::now();
-            let delta_t_seconds = (current_time - previous_time).as_secs_f32();
-            previous_time = current_time;
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
+        self.handle_event(event_loop, Event::DeviceEvent { device_id, event });
+    }
 
-            app.handle_redraw(RedrawContext {
-                window: Some(&window),
-                renderer: &renderer,
-                routines: &routines,
-                base_rendergraph: &base_rendergraph,
-                surface_texture: &surface_texture.texture,
-                resolution: stored_surface_info.size,
-                control_flow: &mut |c: ControlFlow| {
-                    control_flow = c;
-                    last_user_control_mode = c;
-                },
-                event_loop_window_target: Some(event_loop_window_target),
-                delta_t_seconds,
-            });
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.handle_event(event_loop, Event::AboutToWait);
+    }
 
-            renderer.queue.present(surface_texture);
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.handle_event(event_loop, Event::Suspended);
+    }
 
-            app.handle_redraw_done(&window); // standard action is to redraw, but that can be overridden.
-        } else {
-            app.handle_event(
-                EventContext {
-                    window: Some(&window),
-                    renderer: &renderer,
-                    routines: &routines,
-                    base_rendergraph: &base_rendergraph,
-                    resolution: stored_surface_info.size,
-                    control_flow: &mut |c: ControlFlow| {
-                        control_flow = c;
-                        last_user_control_mode = c;
-                    },
-                    event_loop_window_target,
-                },
-                event,
-            );
-        }
-    });
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.handle_event(event_loop, Event::LoopExiting);
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        self.handle_event(event_loop, Event::MemoryWarning);
+    }
 }
 
 struct StoredSurfaceInfo {
@@ -388,49 +489,7 @@ struct StoredSurfaceInfo {
     sample_count: SampleCount,
     present_mode: PresentMode,
     requires_reconfigure: bool,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn handle_surface<A: App<T>, T: 'static>(
-    app: &A,
-    window: &Arc<Window>,
-    event: &Event<T>,
-    instance: &Instance,
-    surface: &mut Option<Arc<Surface>>,
-    renderer: &Arc<Renderer>,
-    surface_info: &mut StoredSurfaceInfo,
-) -> Option<bool> {
-    match *event {
-        Event::Resumed => {
-            if surface.is_none() {
-                *surface = Some(Arc::new(instance.create_surface(window.clone()).unwrap()));
-            }
-            Some(false)
-        }
-        Event::Suspended => {
-            *surface = None;
-            Some(true)
-        }
-        Event::WindowEvent { event: winit::event::WindowEvent::Resized(size), .. } => {
-            log::debug!("resize {:?}", size);
-            let size = UVec2::new(size.width, size.height);
-
-            if size.x == 0 || size.y == 0 {
-                return Some(false);
-            }
-
-            surface_info.size = size;
-            surface_info.scale_factor = app.scale_factor();
-            surface_info.sample_count = app.sample_count();
-            surface_info.present_mode = app.present_mode();
-            surface_info.requires_reconfigure = true;
-
-            // Tell the renderer about the new aspect ratio.
-            renderer.set_aspect_ratio(size.x as f32 / size.y as f32);
-            Some(false)
-        }
-        _ => None,
-    }
+    minimized: bool,
 }
 
 pub fn start<A: App<T> + 'static, T: 'static>(app: A, window_attributes: WindowAttributes) {

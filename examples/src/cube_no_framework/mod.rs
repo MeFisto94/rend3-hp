@@ -55,6 +55,8 @@ fn create_mesh() -> rend3::types::Mesh {
         .unwrap()
 }
 
+// Not using winit's `ApplicationHandler` keeps this example in a single function.
+#[allow(deprecated)]
 pub fn main() {
     // Setup logging
     env_logger::init();
@@ -64,9 +66,7 @@ pub fn main() {
     let window = {
         let mut window_attributes = winit::window::WindowAttributes::default();
         window_attributes = window_attributes.with_title("rend3 cube");
-        //////builder.build(&event_loop).expect("Could not build window")
         event_loop.create_window(window_attributes).expect("Could not build window")
-        // (JN) for winit 0.30
     };
 
     let window_size = window.inner_size();
@@ -177,6 +177,10 @@ pub fn main() {
         .run(move |event, _event_loop_window_target| match event {
             // Window was resized, need to resize renderer.
             winit::event::Event::WindowEvent { event: winit::event::WindowEvent::Resized(physical_size), .. } => {
+                // The window is minimized, keep the old size until it is restored.
+                if physical_size.width == 0 || physical_size.height == 0 {
+                    return;
+                }
                 resolution = glam::UVec2::new(physical_size.width, physical_size.height);
                 // Reconfigure the surface for the new size.
                 rend3::configure_surface(
