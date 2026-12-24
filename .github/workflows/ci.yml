@@ -8,14 +8,15 @@ on:
 env:
   RUST_VERSION: "1.99.1"
   # dead_code: the derives of encase generate unused functions.
-  # deprecated: needs the port to winit's ApplicationHandler.
-  RUSTFLAGS: -D warnings -A dead_code -A deprecated
+  RUSTFLAGS: -D warnings -A dead_code
   RUSTDOCFLAGS: -D warnings
   # Existing code that newer versions of clippy complain about.
   CLIPPY_FLAGS: >-
     -A clippy::borrow_deref_ref
+    -A clippy::chunks_exact_to_as_chunks
     -A clippy::collapsible_match
     -A clippy::derivable_impls
+    -A clippy::manual_is_multiple_of
     -A clippy::multiple_bound_locations
     -A clippy::needless_borrow
     -A clippy::ptr_arg
@@ -23,6 +24,7 @@ env:
     -A clippy::unnecessary_get_then_check
     -A clippy::unnecessary_map_or
     -A clippy::useless_borrows_in_formatting
+    -A clippy::useless_nonzero_new_unchecked
 
 jobs:
   build:
