@@ -12,7 +12,7 @@ use rend3::{
     graph::{DataHandle, NodeResourceUsage, RenderGraph, RenderPassTargets},
     managers::{CameraState, InternalObject, MaterialArchetypeView, TextureBindGroupIndex},
     types::{Material, RawObjectHandle, SampleCount, SortingOrder, SortingReason},
-    util::bind_merge::BindGroupBuilder,
+    util::{bind_merge::BindGroupBuilder, write_only::WriteOnlyBuffer},
     ProfileData, Renderer, RendererDataCore, RendererProfile, ShaderPreProcessor,
 };
 use serde::Serialize;
@@ -119,23 +119,23 @@ impl<M: Material> ForwardRoutine<M> {
     pub fn new(args: ForwardRoutineCreateArgs<'_, M>) -> Self {
         profiling::scope!("PrimaryPasses::new");
 
-        let mut bgls: ArrayVec<&BindGroupLayout, 8> = ArrayVec::new();
-        bgls.push(match args.routine_type {
+        let mut bgls: ArrayVec<Option<&BindGroupLayout>, 8> = ArrayVec::new();
+        bgls.push(Some(match args.routine_type {
             RoutineType::Depth => &args.interfaces.depth_uniform_bgl,
             RoutineType::Forward => &args.interfaces.forward_uniform_bgl,
-        });
-        bgls.push(&args.per_material.bgl);
+        }));
+        bgls.push(Some(&args.per_material.bgl));
         if args.renderer.profile == RendererProfile::GpuDriven {
-            bgls.push(args.data_core.d2_texture_manager.gpu_bgl())
+            bgls.push(Some(args.data_core.d2_texture_manager.gpu_bgl()))
         } else {
-            bgls.push(args.data_core.material_manager.get_bind_group_layout_cpu::<M>());
+            bgls.push(Some(args.data_core.material_manager.get_bind_group_layout_cpu::<M>()));
         }
-        bgls.extend(args.extra_bgls.iter().copied());
+        bgls.extend(args.extra_bgls.iter().copied().map(Some));
 
         let pll = args.renderer.device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some(args.name),
             bind_group_layouts: &bgls,
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
 
         Self {
@@ -196,8 +196,8 @@ impl<M: Material> ForwardRoutine<M> {
             }));
             {
                 profiling::scope!("Mapping GPU memory");
-                let mut mapping = per_camera_uniform_buffer.slice(..).get_mapped_range_mut();
-                StorageBuffer::new(&mut *mapping).write(&per_camera_uniform_values).unwrap();
+                let mut mapping = per_camera_uniform_buffer.slice(..).get_mapped_range_mut().unwrap();
+                StorageBuffer::new(WriteOnlyBuffer(mapping.slice(..))).write(&per_camera_uniform_values).unwrap();
                 drop(mapping);
                 per_camera_uniform_buffer.unmap();
             }
@@ -399,8 +399,8 @@ fn build_forward_pipeline_inner<M: Material>(
         },
         depth_stencil: Some(DepthStencilState {
             format: TextureFormat::Depth32Float,
-            depth_write_enabled: true,
-            depth_compare: CompareFunction::GreaterEqual,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(CompareFunction::GreaterEqual),
             stencil: StencilState::default(),
             bias: match args.routine_type {
                 // TODO: figure out what to put here
@@ -415,7 +415,7 @@ fn build_forward_pipeline_inner<M: Material>(
             targets: &[],
             compilation_options: PipelineCompilationOptions::default(), // use default WGPU options. New in WGPU 0.20 (JN)
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None, // (JN) no cache used
     };
     if let Some(desc_callback) = args.descriptor_callback {

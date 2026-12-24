@@ -133,8 +133,8 @@ impl SkyboxPipelines {
 
         let pll = renderer.device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("skybox pass"),
-            bind_group_layouts: &[&interfaces.forward_uniform_bgl, bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&interfaces.forward_uniform_bgl), Some(bgl)],
+            immediate_size: 0,
         });
 
         let inner = |samples| {
@@ -158,8 +158,8 @@ impl SkyboxPipelines {
                 },
                 depth_stencil: Some(DepthStencilState {
                     format: TextureFormat::Depth32Float,
-                    depth_write_enabled: true,
-                    depth_compare: CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(CompareFunction::GreaterEqual),
                     stencil: StencilState::default(),
                     bias: DepthBiasState::default(),
                 }),
@@ -174,7 +174,7 @@ impl SkyboxPipelines {
                     })],
                     compilation_options: PipelineCompilationOptions::default(), // use default WGPU options. New in WGPU 0.20 (JN)
                 }),
-                multiview: None,
+                multiview_mask: None,
                 cache: None, // (JN) no cache used
             })
         };

@@ -32,8 +32,11 @@ impl EguiRenderRoutine {
         height: u32,
         scale_factor: f32,
     ) -> Self {
-        const DITHERING: bool = false; // new EGUI feature.
-        let rpass = egui_wgpu::Renderer::new(&renderer.device, surface_format, None, samples as _, DITHERING);
+        let rpass = egui_wgpu::Renderer::new(
+            &renderer.device,
+            surface_format,
+            egui_wgpu::RendererOptions { msaa_samples: samples as _, dithering: false, ..Default::default() },
+        );
 
         Self {
             internal: rpass,
@@ -69,7 +72,7 @@ impl EguiRenderRoutine {
         // We can't free textures directly after the call to `execute_with_renderpass` as it freezes
         // the lifetime of `self` for the remainder of the closure. so we instead buffer the textures
         // to free for a frame so we can clean them up before the next call.
-        let textures_to_free = mem::replace(&mut self.textures_to_free, mem::take(&mut input.textures_delta.free));
+        let textures_to_free = mem::replace(&mut self.textures_to_free, input.textures_delta.free.drain().collect());
 
         builder.build(move |mut ctx| {
             let rpass = ctx.encoder_or_pass.take_rpass(rpass_handle);
@@ -77,8 +80,10 @@ impl EguiRenderRoutine {
             for texture in textures_to_free {
                 self.internal.free_texture(&texture);
             }
-            for (id, image_delta) in input.textures_delta.set {
-                self.internal.update_texture(&ctx.renderer.device, &ctx.renderer.queue, id, &image_delta);
+            for (id, image_deltas) in input.textures_delta.set.drain() {
+                for image_delta in &image_deltas {
+                    self.internal.update_texture(&ctx.renderer.device, &ctx.renderer.queue, id, image_delta);
+                }
             }
             let mut cmd_buffer = ctx.renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             self.internal.update_buffers(
@@ -142,14 +147,14 @@ impl EguiRenderRoutine {
         let texture_size = wgpu::Extent3d { width: dimensions.0, height: dimensions.1, depth_or_array_layers: 1 };
 
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &image_texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             image_rgba,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some((dimensions.0 / block_dimensions.0) * block_size),
                 rows_per_image: None,

@@ -13,28 +13,29 @@ members = [
 ]
 
 [workspace.package]
-version = "0.23.1"
+version = "0.30.0"
+rust-version = "1.90"
 
 # Everything that has to match between the crates, or between rend3 and its users.
 [workspace.dependencies]
-rend3 = { version = "0.23.1", path = "rend3" }
-rend3-anim = { version = "0.23.1", path = "rend3-anim" }
-rend3-egui = { version = "0.23.1", path = "rend3-egui" }
-rend3-framework = { version = "0.23.1", path = "rend3-framework" }
-rend3-gltf = { version = "0.23.1", path = "rend3-gltf" }
-rend3-routine = { version = "0.23.1", path = "rend3-routine" }
-rend3-test = { version = "0.23.1", path = "rend3-test" }
-rend3-types = { version = "0.23.1", path = "rend3-types" }
+rend3 = { version = "0.30.0", path = "rend3" }
+rend3-anim = { version = "0.30.0", path = "rend3-anim" }
+rend3-egui = { version = "0.30.0", path = "rend3-egui" }
+rend3-framework = { version = "0.30.0", path = "rend3-framework" }
+rend3-gltf = { version = "0.30.0", path = "rend3-gltf" }
+rend3-routine = { version = "0.30.0", path = "rend3-routine" }
+rend3-test = { version = "0.30.0", path = "rend3-test" }
+rend3-types = { version = "0.30.0", path = "rend3-types" }
 
-egui = "0.30"
-egui-wgpu = "0.30"
-egui-winit = { version = "0.30", default-features = false }
-encase = { version = "0.9", features = ["glam"] }
-glam = { version = "0.28", features = ["bytemuck"] }
-wgpu = "23.0"
-wgpu-profiler = "0.19"
-wgt = { package = "wgpu-types", version = "23.0" }
-winit = "0.30"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = "0.38"
+egui-winit = { version = "0.38", default-features = false }
+encase = "0.13"
+glam = { version = "0.33.9", features = ["bytemuck", "encase-013"] }
+wgpu = "30.0"
+wgpu-profiler = "0.28"
+wgt = { package = "wgpu-types", version = "30.0" }
+winit = "0.30.13"
 
 [profile.ci]
 inherits = "dev"
@@ -51,6 +52,3 @@ opt-level = 3
 debug = true
 lto = "thin"
 
-#   Temporary override of range-alloc, where a fix was not pushed to crates.io.
-[patch.crates-io]
-range-alloc = {version = "0.1.3", git = 'https://github.com/gfx-rs/range-alloc.git' }

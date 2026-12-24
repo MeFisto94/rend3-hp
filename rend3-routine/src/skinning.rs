@@ -11,6 +11,7 @@ use rend3::{
     util::{
         bind_merge::{BindGroupBuilder, BindGroupLayoutBuilder},
         math::div_round_up,
+        write_only::WriteOnlyBuffer,
     },
     ShaderPreProcessor,
 };
@@ -71,9 +72,9 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
         mapped_at_creation: true,
     });
 
-    let mut skinning_input_range = gpu_skinning_inputs.slice(..).get_mapped_range_mut();
-    let mut skinning_input_data = encase::DynamicStorageBuffer::new(&mut *skinning_input_range);
-    let mut joint_matrices_data = joint_matrices.slice(..).get_mapped_range_mut();
+    let mut skinning_input_range = gpu_skinning_inputs.slice(..).get_mapped_range_mut().unwrap();
+    let mut skinning_input_data = encase::DynamicStorageBuffer::new(WriteOnlyBuffer(skinning_input_range.slice(..)));
+    let mut joint_matrices_data = joint_matrices.slice(..).get_mapped_range_mut().unwrap();
 
     // Skeletons have a variable number of joints, so we need to keep track of
     // the global index here.
@@ -81,54 +82,46 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
 
     // Iterate over the skeletons, fill the buffers
     for skeleton in ctx.data_core.skeleton_manager.skeletons() {
-        // SAFETY: We are always accessing elements in bounds and all accesses are
-        // aligned
-        unsafe {
-            let mut input = GpuSkinningInput {
-                base_position_offset: u32::MAX,
-                base_normal_offset: u32::MAX,
-                base_tangent_offset: u32::MAX,
-                joint_indices_offset: u32::MAX,
-                joint_weight_offset: u32::MAX,
-                updated_position_offset: u32::MAX,
-                updated_normal_offset: u32::MAX,
-                updated_tangent_offset: u32::MAX,
-                joint_matrix_base_offset: joint_matrix_idx,
-                vertex_count: skeleton.vertex_count,
-            };
+        let mut input = GpuSkinningInput {
+            base_position_offset: u32::MAX,
+            base_normal_offset: u32::MAX,
+            base_tangent_offset: u32::MAX,
+            joint_indices_offset: u32::MAX,
+            joint_weight_offset: u32::MAX,
+            updated_position_offset: u32::MAX,
+            updated_normal_offset: u32::MAX,
+            updated_tangent_offset: u32::MAX,
+            joint_matrix_base_offset: joint_matrix_idx,
+            vertex_count: skeleton.vertex_count,
+        };
 
-            for (attribute, range) in &skeleton.source_attribute_ranges {
-                match attribute {
-                    a if *a == *VERTEX_ATTRIBUTE_POSITION => input.base_position_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_NORMAL => input.base_normal_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_TANGENT => input.base_tangent_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_JOINT_INDICES => input.joint_indices_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_JOINT_WEIGHTS => input.joint_weight_offset = range.start as u32,
-                    a => unreachable!("Unknown skinning input attribute {a:?}"),
-                }
-            }
-
-            for (attribute, range) in &skeleton.overridden_attribute_ranges {
-                match attribute {
-                    a if *a == *VERTEX_ATTRIBUTE_POSITION => input.updated_position_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_NORMAL => input.updated_normal_offset = range.start as u32,
-                    a if *a == *VERTEX_ATTRIBUTE_TANGENT => input.updated_tangent_offset = range.start as u32,
-                    a => unreachable!("Unknown skinning output attribute {a:?}"),
-                }
-            }
-
-            skinning_input_data.write(&input).unwrap();
-
-            let joint_matrices_ptr = joint_matrices_data.as_mut_ptr() as *mut [[f32; 4]; 4];
-            for joint_matrix in &skeleton.joint_matrices {
-                // Here, the access can't be OOB either: The joint_matrix_idx
-                // will get incremented once for every joint matrix, and the
-                // length of the buffer is exactly the sum of all joint matrix
-                // vector lengths.
-                joint_matrices_ptr.add(joint_matrix_idx as usize).write_unaligned(joint_matrix.to_cols_array_2d());
-                joint_matrix_idx += 1;
+        for (attribute, range) in &skeleton.source_attribute_ranges {
+            match attribute {
+                a if *a == *VERTEX_ATTRIBUTE_POSITION => input.base_position_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_NORMAL => input.base_normal_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_TANGENT => input.base_tangent_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_JOINT_INDICES => input.joint_indices_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_JOINT_WEIGHTS => input.joint_weight_offset = range.start as u32,
+                a => unreachable!("Unknown skinning input attribute {a:?}"),
             }
         }
+
+        for (attribute, range) in &skeleton.overridden_attribute_ranges {
+            match attribute {
+                a if *a == *VERTEX_ATTRIBUTE_POSITION => input.updated_position_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_NORMAL => input.updated_normal_offset = range.start as u32,
+                a if *a == *VERTEX_ATTRIBUTE_TANGENT => input.updated_tangent_offset = range.start as u32,
+                a => unreachable!("Unknown skinning output attribute {a:?}"),
+            }
+        }
+
+        skinning_input_data.write(&input).unwrap();
+
+        // The length of the buffer is exactly the sum of the lengths of all joint matrix vectors.
+        let start = joint_matrix_idx as usize * mem::size_of::<Mat4>();
+        let matrices: &[u8] = bytemuck::cast_slice(&skeleton.joint_matrices);
+        joint_matrices_data.slice(start..start + matrices.len()).copy_from_slice(matrices);
+        joint_matrix_idx += skeleton.joint_matrices.len() as u32;
     }
 
     drop(skinning_input_range);
@@ -158,8 +151,8 @@ impl GpuSkinner {
 
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
         });
 
         let module = device.create_shader_module(ShaderModuleDescriptor {

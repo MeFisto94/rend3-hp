@@ -460,11 +460,8 @@ impl<'node> RenderGraph<'node> {
 
                 profiling::scope!(&format!("Node: {}", node.label));
 
-                let profiler_query = data_core.profiler.try_lock().unwrap().begin_query(
-                    node.label,
-                    &mut encoder_or_rpass,
-                    &renderer.device,
-                );
+                let profiler_query =
+                    data_core.profiler.try_lock().unwrap().begin_query(node.label, &mut encoder_or_rpass);
 
                 let ctx = NodeExecutionContext {
                     renderer,
@@ -562,6 +559,7 @@ impl<'node> RenderGraph<'node> {
                             panic!("internal rendergraph error: using a non-texture as a renderpass attachment")
                         }
                     },
+                    depth_slice: None,
                     resolve_target: target.resolve.as_ref().map(|dep| match dep.resource {
                         GraphSubResource::ImportedTexture(region) => &active_imported_views[&region],
                         GraphSubResource::Texture(region) => &active_views[&region],
@@ -622,6 +620,7 @@ impl<'node> RenderGraph<'node> {
             depth_stencil_attachment,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         Rc::new(RefCell::new(render_pass.forget_lifetime())) // return internally mutable form not tied to encoder lifetime
     }

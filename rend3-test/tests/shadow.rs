@@ -1,7 +1,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use anyhow::Context;
-use glam::{Mat4, Quat, Vec3, Vec3A, Vec4};
+use glam::{camera, Mat4, Quat, Vec3, Vec3A, Vec4};
 use rend3::types::{Camera, Handedness};
 use rend3_test::{no_gpu_return, test_attr, FrameRenderSettings, TestRunner, Threshold};
 
@@ -20,7 +20,7 @@ pub async fn shadows() -> anyhow::Result<()> {
 
     runner.set_camera_data(Camera {
         projection: rend3::types::CameraProjection::Orthographic { size: Vec3A::new(2.5, 2.5, 5.0) },
-        view: Mat4::look_at_lh(Vec3::new(0.0, 1.0, -1.0), Vec3::ZERO, Vec3::Y),
+        view: camera::lh::view::look_at_mat4(Vec3::new(0.0, 1.0, -1.0), Vec3::ZERO, Vec3::Y),
     });
 
     let file_name = "tests/results/shadow/plane.png";

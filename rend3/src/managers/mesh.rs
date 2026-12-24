@@ -66,7 +66,7 @@ pub enum MeshCreationError {
         inner: wgpu::Error,
     },
     #[error("Exceeded maximum mesh data buffer size of {max_buffer_size}")]
-    ExceededMaximumBufferSize { max_buffer_size: u32 },
+    ExceededMaximumBufferSize { max_buffer_size: u64 },
     #[error("Failed to write new mesh data to buffer. Failed to allocate staging buffer.")]
     BufferWriteFailed {
         #[source]
@@ -278,7 +278,7 @@ impl MeshManager {
 
         let max_buffer_size = device.limits().max_storage_buffer_binding_size;
 
-        let new_bytes = desired_bytes.min(max_buffer_size as u64);
+        let new_bytes = desired_bytes.min(max_buffer_size);
 
         if new_bytes == current_bytes {
             return Err(MeshCreationError::ExceededMaximumBufferSize { max_buffer_size });

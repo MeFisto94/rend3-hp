@@ -10,6 +10,7 @@ pub enum LimitType {
     DynamicUniformBuffersPerPipelineLayout,
     DynamicStorageBuffersPerPipelineLayout,
     SampledTexturesPerShaderStages,
+    BindingArrayElementsPerShaderStage,
     SamplersPerShaderStages,
     StorageBuffersPerShaderStages,
     StorageTexturesPerShaderStages,
@@ -17,7 +18,7 @@ pub enum LimitType {
     UniformBufferBindingSize,
     UniformBufferBindingAlignment,
     StorageBufferBindingAlignment,
-    PushConstantSize,
+    ImmediateSize,
     MaxTextureDimension1d,
     MaxTextureDimension2d,
     MaxTextureDimension3d,
@@ -26,7 +27,7 @@ pub enum LimitType {
     MaxVertexBuffers,
     MaxVertexAttributes,
     MaxVertexBufferArrayStride,
-    MaxInterStageShaderComponents,
+    MaxInterStageShaderVariables,
     MaxComputeWorkgroupStorageSize,
     MaxComputeInvocationsPerWorkgroup,
     MaxComputeWorkgroupSizeX,
@@ -36,8 +37,6 @@ pub enum LimitType {
     MaxBufferSize,
     MaxColorAttachmentBytesPerSample,
     MaxColorAttachments,
-    MaxSubgroupSize,
-    MinSubgroupSize,
 }
 
 /// Reason why the renderer failed to initialize.

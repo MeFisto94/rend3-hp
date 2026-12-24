@@ -34,12 +34,12 @@ impl<U> ComputeRoutine<U> {
         // let bgls: Vec<BindGroupLayout> =
         //     builders.iter().map(|(builder, label)| builder.build(&renderer.device, Some(&label))).collect();
 
-        let bgl_borrows: Vec<&BindGroupLayout> = bgls.iter().collect();
+        let bgl_borrows: Vec<Option<&BindGroupLayout>> = bgls.iter().map(Some).collect();
 
         let pll = renderer.device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some(&format!("{} pll", label)),
             bind_group_layouts: &bgl_borrows,
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
 
         let label_str = format!("{} pipeline", label);

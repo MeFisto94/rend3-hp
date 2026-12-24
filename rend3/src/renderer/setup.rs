@@ -30,18 +30,12 @@ pub fn create_renderer(
 
     let camera_state = CameraState::new(Camera::default(), handedness, aspect_ratio);
 
-    let d2_texture_manager = TextureManager::new(
-        &iad.device,
-        iad.profile,
-        limits.max_sampled_textures_per_shader_stage,
-        TextureViewDimension::D2,
-    );
-    let d2c_texture_manager = TextureManager::new(
-        &iad.device,
-        iad.profile,
-        limits.max_sampled_textures_per_shader_stage,
-        TextureViewDimension::Cube,
-    );
+    // The elements of a texture array count against both limits.
+    let texture_limit =
+        limits.max_sampled_textures_per_shader_stage.min(limits.max_binding_array_elements_per_shader_stage);
+
+    let d2_texture_manager = TextureManager::new(&iad.device, iad.profile, texture_limit, TextureViewDimension::D2);
+    let d2c_texture_manager = TextureManager::new(&iad.device, iad.profile, texture_limit, TextureViewDimension::Cube);
     let mesh_manager = MeshManager::new(&iad.device);
     let material_manager = MaterialManager::new(&iad.device);
     let object_manager = ObjectManager::new();
@@ -62,11 +56,15 @@ pub fn create_renderer(
     );
 
     let profiler = Mutex::new(
-        wgpu_profiler::GpuProfiler::new(GpuProfilerSettings {
-            enable_timer_queries: features.contains(wgpu::Features::TIMESTAMP_QUERY) && !cfg!(target_arch = "wasm32"),
-            enable_debug_groups: true,
-            max_num_pending_frames: 4,
-        })
+        wgpu_profiler::GpuProfiler::new(
+            &iad.device,
+            GpuProfilerSettings {
+                enable_timer_queries: features.contains(wgpu::Features::TIMESTAMP_QUERY)
+                    && !cfg!(target_arch = "wasm32"),
+                enable_debug_groups: true,
+                max_num_pending_frames: 4,
+            },
+        )
         .map_err(RendererInitializationError::GpuProfilerCreation)?,
     );
 

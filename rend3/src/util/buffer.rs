@@ -5,7 +5,7 @@ use std::{marker::PhantomData, ops::Deref, sync::Arc};
 use encase::{private::WriteInto, ShaderType};
 use wgpu::{Buffer, BufferAddress, BufferDescriptor, BufferUsages, Device, Queue};
 
-use crate::util::typedefs::SsoString;
+use crate::util::{typedefs::SsoString, write_only::WriteOnlyBuffer};
 
 /// Creates, fills, and automatically resizes a power-of-two sized buffer.
 #[derive(Debug)]
@@ -63,7 +63,7 @@ where
         self.ensure_size(device, size.get());
 
         let mut mapped = queue.write_buffer_with(&self.inner, 0, size).unwrap();
-        encase::StorageBuffer::new(&mut *mapped).write(data).unwrap();
+        encase::StorageBuffer::new(WriteOnlyBuffer(mapped.slice(..))).write(data).unwrap();
         drop(mapped);
     }
 }

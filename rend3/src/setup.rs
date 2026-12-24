@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use wgpu::{
-    Adapter, AdapterInfo, Backend, Backends, BufferAddress, Device, DeviceDescriptor, DeviceType, Features,
-    Gles3MinorVersion, Instance, InstanceFlags, Limits, Queue,
+    Adapter, AdapterInfo, Backend, Backends, BufferAddress, Device, DeviceDescriptor, DeviceType, Features, Instance,
+    Limits, Queue,
 };
 
 #[allow(unused_imports)]
@@ -18,33 +18,22 @@ use crate::{
 pub const MAX_UNIFORM_BUFFER_BINDING_SIZE: BufferAddress = 1024;
 
 /// Features required to run in the GpuDriven profile.
-pub const GPU_DRIVEN_REQUIRED_FEATURES: Features = {
-    // We need to do this whole bits thing to make this const as OpOr isn't const
-    Features::from_bits_truncate(
-        Features::PUSH_CONSTANTS.bits()
-            | Features::TEXTURE_COMPRESSION_BC.bits()
-            | Features::DEPTH_CLIP_CONTROL.bits()
-            | Features::TEXTURE_BINDING_ARRAY.bits()
-            | Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING.bits()
-            | Features::PARTIALLY_BOUND_BINDING_ARRAY.bits()
-            | Features::MULTI_DRAW_INDIRECT.bits()
-            | Features::MULTI_DRAW_INDIRECT_COUNT.bits()
-            | Features::SPIRV_SHADER_PASSTHROUGH.bits(),
-    )
-};
+pub const GPU_DRIVEN_REQUIRED_FEATURES: Features = Features::TEXTURE_COMPRESSION_BC
+    .union(Features::DEPTH_CLIP_CONTROL)
+    .union(Features::TEXTURE_BINDING_ARRAY)
+    .union(Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING)
+    .union(Features::PARTIALLY_BOUND_BINDING_ARRAY);
 
-/// Features required to run in the GpuDriven profile.
-pub const CPU_DRIVEN_REQUIRED_FEATURES: Features = Features::from_bits_truncate(0);
+/// Features required to run in the CpuDriven profile.
+pub const CPU_DRIVEN_REQUIRED_FEATURES: Features = Features::empty();
 
 /// Features that rend3 can use if it they are available, but we don't require.
-pub const OPTIONAL_FEATURES: Features = Features::from_bits_truncate(
-    Features::DEPTH_CLIP_CONTROL.bits()
-        | Features::TEXTURE_COMPRESSION_BC.bits()
-        | Features::TEXTURE_COMPRESSION_ETC2.bits()
-        | Features::TEXTURE_COMPRESSION_ASTC.bits()
-        | Features::TIMESTAMP_QUERY.bits()
-        | Features::TIMESTAMP_QUERY_INSIDE_PASSES.bits(),
-);
+pub const OPTIONAL_FEATURES: Features = Features::DEPTH_CLIP_CONTROL
+    .union(Features::TEXTURE_COMPRESSION_BC)
+    .union(Features::TEXTURE_COMPRESSION_ETC2)
+    .union(Features::TEXTURE_COMPRESSION_ASTC)
+    .union(Features::TIMESTAMP_QUERY)
+    .union(Features::TIMESTAMP_QUERY_INSIDE_PASSES);
 
 /// Check that all required features for a given profile are present in the feature
 /// set given.
@@ -74,20 +63,21 @@ pub const GPU_REQUIRED_LIMITS: Limits = Limits {
     max_dynamic_uniform_buffers_per_pipeline_layout: 0,
     max_dynamic_storage_buffers_per_pipeline_layout: 0,
     max_sampled_textures_per_shader_stage: STARTING_2D_TEXTURES as _,
+    max_binding_array_elements_per_shader_stage: STARTING_2D_TEXTURES as _,
     max_samplers_per_shader_stage: 2,
     max_storage_buffers_per_shader_stage: 5,
     max_storage_textures_per_shader_stage: 0,
     max_uniform_buffers_per_shader_stage: 2,
-    max_uniform_buffer_binding_size: MAX_UNIFORM_BUFFER_BINDING_SIZE as u32,
+    max_uniform_buffer_binding_size: MAX_UNIFORM_BUFFER_BINDING_SIZE,
     max_storage_buffer_binding_size: 128 << 20,
     max_vertex_buffer_array_stride: 128,
     max_vertex_buffers: 7,
     max_vertex_attributes: 7,
     max_bindings_per_bind_group: 640,
-    max_push_constant_size: 128,
+    max_immediate_size: 0,
     min_uniform_buffer_offset_alignment: 256,
     min_storage_buffer_offset_alignment: 256,
-    max_inter_stage_shader_components: 60,
+    max_inter_stage_shader_variables: 15,
     max_compute_workgroup_storage_size: 16352,
     max_compute_invocations_per_workgroup: 256,
     max_compute_workgroup_size_x: 256,
@@ -98,8 +88,8 @@ pub const GPU_REQUIRED_LIMITS: Limits = Limits {
     max_non_sampler_bindings: 1_000_000,
     max_color_attachment_bytes_per_sample: 32, // From WGPU 0.20 (JN)
     max_color_attachments: 8,
-    min_subgroup_size: 0,
-    max_subgroup_size: 0,
+    // Everything else belongs to features that rend3 doesn't use.
+    ..Limits::defaults()
 };
 
 /// Limits required to run in the CpuDriven profile.
@@ -112,20 +102,21 @@ pub const CPU_REQUIRED_LIMITS: Limits = Limits {
     max_dynamic_uniform_buffers_per_pipeline_layout: 0,
     max_dynamic_storage_buffers_per_pipeline_layout: 0,
     max_sampled_textures_per_shader_stage: 10,
+    max_binding_array_elements_per_shader_stage: 0,
     max_samplers_per_shader_stage: 2,
     max_storage_buffers_per_shader_stage: 2,
     max_storage_textures_per_shader_stage: 0,
     max_uniform_buffers_per_shader_stage: 2,
-    max_uniform_buffer_binding_size: MAX_UNIFORM_BUFFER_BINDING_SIZE as u32,
+    max_uniform_buffer_binding_size: MAX_UNIFORM_BUFFER_BINDING_SIZE,
     max_storage_buffer_binding_size: 128 << 20,
     max_vertex_buffers: 6,
     max_vertex_attributes: 6,
     max_bindings_per_bind_group: 640,
     max_vertex_buffer_array_stride: 128,
-    max_push_constant_size: 0,
+    max_immediate_size: 0,
     min_uniform_buffer_offset_alignment: 256,
     min_storage_buffer_offset_alignment: 256,
-    max_inter_stage_shader_components: 60,
+    max_inter_stage_shader_variables: 15,
     max_compute_workgroup_storage_size: 16352,
     max_compute_invocations_per_workgroup: 256,
     max_compute_workgroup_size_x: 256,
@@ -136,8 +127,8 @@ pub const CPU_REQUIRED_LIMITS: Limits = Limits {
     max_non_sampler_bindings: 1_000_000,
     max_color_attachment_bytes_per_sample: 32, // From WGPU 0.20 (JN)
     max_color_attachments: 8,
-    min_subgroup_size: 0,
-    max_subgroup_size: 0,
+    // Everything else belongs to features that rend3 doesn't use.
+    ..Limits::defaults()
 };
 
 fn check_limit_unlimited<LimitValue: Into<u64> + Ord>(
@@ -218,6 +209,11 @@ pub fn check_limits(profile: RendererProfile, device_limits: &Limits) -> Result<
             required_limits.max_sampled_textures_per_shader_stage,
             LimitType::SampledTexturesPerShaderStages,
         )?,
+        max_binding_array_elements_per_shader_stage: check_limit_unlimited(
+            device_limits.max_binding_array_elements_per_shader_stage,
+            required_limits.max_binding_array_elements_per_shader_stage,
+            LimitType::BindingArrayElementsPerShaderStage,
+        )?,
         max_samplers_per_shader_stage: check_limit_unlimited(
             device_limits.max_samplers_per_shader_stage,
             required_limits.max_samplers_per_shader_stage,
@@ -263,10 +259,10 @@ pub fn check_limits(profile: RendererProfile, device_limits: &Limits) -> Result<
             required_limits.max_vertex_buffer_array_stride,
             LimitType::MaxVertexBufferArrayStride,
         )?,
-        max_push_constant_size: check_limit_unlimited(
-            device_limits.max_push_constant_size,
-            required_limits.max_push_constant_size,
-            LimitType::PushConstantSize,
+        max_immediate_size: check_limit_unlimited(
+            device_limits.max_immediate_size,
+            required_limits.max_immediate_size,
+            LimitType::ImmediateSize,
         )?,
         min_storage_buffer_offset_alignment: check_limit_low(
             device_limits.min_storage_buffer_offset_alignment,
@@ -278,10 +274,10 @@ pub fn check_limits(profile: RendererProfile, device_limits: &Limits) -> Result<
             required_limits.min_uniform_buffer_offset_alignment,
             LimitType::UniformBufferBindingAlignment,
         )?,
-        max_inter_stage_shader_components: check_limit_unlimited(
-            device_limits.max_inter_stage_shader_components,
-            required_limits.max_inter_stage_shader_components,
-            LimitType::MaxInterStageShaderComponents,
+        max_inter_stage_shader_variables: check_limit_unlimited(
+            device_limits.max_inter_stage_shader_variables,
+            required_limits.max_inter_stage_shader_variables,
+            LimitType::MaxInterStageShaderVariables,
         )?,
         max_compute_workgroup_storage_size: check_limit_unlimited(
             device_limits.max_compute_workgroup_storage_size,
@@ -330,16 +326,11 @@ pub fn check_limits(profile: RendererProfile, device_limits: &Limits) -> Result<
             required_limits.max_color_attachments,
             LimitType::MaxColorAttachments,
         )?,
-        max_subgroup_size: check_limit_unlimited(
-            device_limits.max_subgroup_size,
-            required_limits.max_subgroup_size,
-            LimitType::MaxSubgroupSize,
-        )?,
-        min_subgroup_size: check_limit_unlimited(
-            device_limits.min_subgroup_size,
-            required_limits.min_subgroup_size,
-            LimitType::MinSubgroupSize,
-        )?,
+        // Sums of the limits above, there is no reason to ask for less than the device has.
+        max_bind_groups_plus_vertex_buffers: device_limits.max_bind_groups_plus_vertex_buffers,
+        max_buffers_and_acceleration_structures_per_shader_stage: device_limits
+            .max_buffers_and_acceleration_structures_per_shader_stage,
+        ..required_limits
     })
 }
 
@@ -466,9 +457,7 @@ pub async fn create_iad(
 
     let instance = Instance::new(wgpu::InstanceDescriptor {
         backends: backend_bits,
-        dx12_shader_compiler: wgpu::Dx12Compiler::Fxc,
-        gles_minor_version: Gles3MinorVersion::default(),
-        flags: InstanceFlags::default(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
 
     let mut valid_adapters = FastHashMap::<Backend, Vec<PotentialAdapter<Adapter>>>::default();
@@ -476,13 +465,12 @@ pub async fn create_iad(
     for backend in &default_backend_order {
         profiling::scope!("enumerating backend");
         #[cfg(not(target_arch = "wasm32"))]
-        let adapters = instance.enumerate_adapters(Backends::from(*backend));
+        let adapters = instance.enumerate_adapters(Backends::from(*backend)).await;
         #[cfg(target_arch = "wasm32")]
         let adapters = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: None,
+                ..Default::default()
             })
             .await
             .into_iter();
@@ -542,15 +530,12 @@ pub async fn create_iad(
 
             let (device, queue) = adapter
                 .inner
-                .request_device(
-                    &DeviceDescriptor {
-                        label: None,
-                        required_features: adapter.features.union(additional_features.unwrap_or_else(Features::empty)),
-                        required_limits: adapter.limits,
-                        memory_hints: Default::default(), // Use default for memory hints for now. Possible future optimization.
-                    },
-                    None,
-                )
+                .request_device(&DeviceDescriptor {
+                    label: None,
+                    required_features: adapter.features.union(additional_features.unwrap_or_else(Features::empty)),
+                    required_limits: adapter.limits,
+                    ..Default::default()
+                })
                 .await
                 .map_err(|_| RendererInitializationError::RequestDeviceFailed)?;
 

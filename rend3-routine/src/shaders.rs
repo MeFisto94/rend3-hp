@@ -22,9 +22,9 @@ mod tests {
             termcolor::{ColorChoice, StandardStream},
         },
     };
-    use naga::WithSpan;
     use rend3::{RendererProfile, ShaderPreProcessor, ShaderVertexBufferConfig};
     use serde_json::json;
+    use wgpu::naga::{self, WithSpan};
 
     use crate::{pbr::PbrMaterial, shaders::Rend3RoutineShaderSources};
 
@@ -107,8 +107,7 @@ mod tests {
                 let sm = match naga::front::wgsl::parse_str(&output) {
                     Ok(m) => m,
                     Err(e) => {
-                        e.emit_to_stderr_with_path(&output, shader);
-                        panic!();
+                        panic!("{}", e.emit_to_string_with_path(&output, shader));
                     }
                 };
 

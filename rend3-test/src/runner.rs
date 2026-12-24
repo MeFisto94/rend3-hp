@@ -11,7 +11,8 @@ use rend3::{
 };
 use rend3_routine::{base::BaseRenderGraph, pbr::PbrRoutine, tonemapping::TonemappingRoutine};
 use wgpu::{
-    Extent3d, ImageCopyBuffer, ImageDataLayout, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    Extent3d, TexelCopyBufferInfo, TexelCopyBufferLayout, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureUsages,
 };
 
 use crate::{helpers::CaptureDropGuard, ThresholdSet};
@@ -198,9 +199,9 @@ pub async fn download_image(
         renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Test output encoder") });
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        ImageCopyBuffer {
+        TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: ImageDataLayout { offset: 0, bytes_per_row: Some(size.x * 4), rows_per_image: None },
+            layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.x * 4), rows_per_image: None },
         },
         Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
     );
@@ -209,11 +210,14 @@ pub async fn download_image(
 
     let (sender, receiver) = flume::bounded(1);
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |_| sender.send(()).unwrap());
-    renderer.device.poll(wgpu::Maintain::WaitForSubmissionIndex(submit_index));
+    renderer
+        .device
+        .poll(wgpu::PollType::Wait { submission_index: Some(submit_index), timeout: None })
+        .context("Failed to wait for the test output")?;
 
     receiver.recv_async().await.context("Failed to recieve message from map_async")?;
 
-    let mapping = buffer.slice(..).get_mapped_range();
+    let mapping = buffer.slice(..).get_mapped_range().context("Failed to map the test output")?;
 
     image::RgbaImage::from_raw(size.x, size.y, mapping.to_vec()).context("Failed to create image from mapping")
 }

@@ -192,7 +192,10 @@ pub fn main() {
             // Render!
             winit::event::Event::WindowEvent { event: winit::event::WindowEvent::RedrawRequested, .. } => {
                 // Get a frame
-                let frame = surface.get_current_texture().unwrap();
+                let wgpu::CurrentSurfaceTexture::Success(surface_texture) = surface.get_current_texture() else {
+                    // Nothing to draw to, for example because the window is minimized.
+                    return;
+                };
 
                 // Swap the instruction buffers so that our frame's changes can be processed.
                 renderer.swap_instruction_buffers();
@@ -204,7 +207,7 @@ pub fn main() {
 
                 // Import the surface texture into the render graph.
                 let frame_handle = graph.add_imported_render_target(
-                    &frame,
+                    &surface_texture.texture,
                     0..1,
                     0..1,
                     rend3::graph::ViewportRect::from_size(resolution),
@@ -235,7 +238,7 @@ pub fn main() {
                 graph.execute(&renderer, &mut eval_output);
 
                 // Present the frame
-                frame.present();
+                renderer.queue.present(surface_texture);
             }
             // Other events we don't care about
             _ => {}

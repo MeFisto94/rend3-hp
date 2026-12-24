@@ -1,3 +1,7 @@
+{{#if (eq profile "GpuDriven")}}
+enable wgpu_binding_array;
+{{/if}}
+
 {{include "rend3-routine/structures.wgsl"}}
 {{include "rend3-routine/structures_object.wgsl"}}
 {{include "rend3-routine/material.wgsl"}}

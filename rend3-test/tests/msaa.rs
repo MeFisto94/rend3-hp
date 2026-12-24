@@ -1,5 +1,5 @@
 use anyhow::Context;
-use glam::{Mat4, Vec3, Vec4};
+use glam::{camera, Mat4, Vec3, Vec4};
 use rend3::types::{Camera, Handedness, MeshBuilder, Object, ObjectMeshKind, SampleCount};
 use rend3_test::{no_gpu_return, test_attr, FrameRenderSettings, TestRunner, Threshold};
 
@@ -65,7 +65,9 @@ pub async fn sample_coverage() -> anyhow::Result<()> {
     }
 
     runner.set_camera_data(Camera {
-        projection: rend3::types::CameraProjection::Raw(Mat4::orthographic_lh(0.0, 64.0, 64.0, 0.0, 0.0, 1.0)),
+        projection: rend3::types::CameraProjection::Raw(camera::lh::proj::directx::orthographic(
+            0.0, 64.0, 64.0, 0.0, 0.0, 1.0,
+        )),
         view: Mat4::IDENTITY,
     });
 

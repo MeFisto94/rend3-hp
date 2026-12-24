@@ -45,8 +45,8 @@ fn create_pipeline(
 
     let pll = device.create_pipeline_layout(&PipelineLayoutDescriptor {
         label: Some("tonemapping pass"),
-        bind_group_layouts: &[&interfaces.forward_uniform_bgl, bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&interfaces.forward_uniform_bgl), Some(bgl)],
+        immediate_size: 0,
     });
 
     device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -75,7 +75,7 @@ fn create_pipeline(
             targets: &[Some(ColorTargetState { format: output_format, blend: None, write_mask: ColorWrites::all() })],
             compilation_options: PipelineCompilationOptions::default(), // use default WGPU options. New in WGPU 0.20 (JN)
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None, // (JN) no cache used
     })
 }

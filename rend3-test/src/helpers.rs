@@ -12,13 +12,15 @@ pub struct CaptureDropGuard {
 }
 impl CaptureDropGuard {
     pub fn start_capture(device: Arc<Device>) -> Self {
-        device.start_capture();
+        // SAFETY: The capture is only for debuggers, and stopped when this guard is dropped.
+        unsafe { device.start_graphics_debugger_capture() };
         Self { device }
     }
 }
 impl Drop for CaptureDropGuard {
     fn drop(&mut self) {
-        self.device.stop_capture();
+        // SAFETY: Started in `start_capture`.
+        unsafe { self.device.stop_graphics_debugger_capture() };
         // Wait long enough for the Renderdoc UI to pick up the capture.
         std::thread::sleep(std::time::Duration::from_secs(1));
     }

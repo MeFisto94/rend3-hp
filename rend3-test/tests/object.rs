@@ -1,5 +1,5 @@
 use anyhow::Context;
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{camera, Mat4, Quat, Vec3, Vec4};
 use rend3::{
     types::{Camera, Handedness, ObjectChange},
     util::freelist::FreelistDerivedBuffer,
@@ -75,7 +75,9 @@ pub async fn multi_frame_add() -> anyhow::Result<()> {
     let base_matrix = Mat4::from_translation(Vec3::new(0.5, 0.5, 0.0)) * Mat4::from_scale(Vec3::new(0.5, 1.0, 1.0));
 
     runner.set_camera_data(Camera {
-        projection: rend3::types::CameraProjection::Raw(Mat4::orthographic_lh(0.0, 2.0, 16.0, 0.0, 0.0, 1.0)),
+        projection: rend3::types::CameraProjection::Raw(camera::lh::proj::directx::orthographic(
+            0.0, 2.0, 16.0, 0.0, 0.0, 1.0,
+        )),
         view: Mat4::IDENTITY,
     });
 

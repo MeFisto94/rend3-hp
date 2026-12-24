@@ -7,10 +7,11 @@ use thiserror::Error;
 use wgpu::{
     AddressMode, BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, Color,
     ColorTargetState, ColorWrites, CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp,
-    MultisampleState, Operations, PipelineCompilationOptions, PipelineLayout, PipelineLayoutDescriptor, PolygonMode,
-    PrimitiveState, PrimitiveTopology, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
-    RenderPipelineDescriptor, SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderStages, StoreOp, Texture,
-    TextureDescriptor, TextureSampleType, TextureViewDescriptor, TextureViewDimension, VertexState,
+    MipmapFilterMode, MultisampleState, Operations, PipelineCompilationOptions, PipelineLayout,
+    PipelineLayoutDescriptor, PolygonMode, PrimitiveState, PrimitiveTopology, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType, SamplerDescriptor,
+    ShaderModule, ShaderStages, StoreOp, Texture, TextureDescriptor, TextureSampleType, TextureViewDescriptor,
+    TextureViewDimension, VertexState,
 };
 
 use crate::{
@@ -74,7 +75,7 @@ impl MipmapGenerator {
             address_mode_w: AddressMode::ClampToEdge,
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
-            mipmap_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
             lod_min_clamp: 0.0,
             lod_max_clamp: 100.0,
             compare: None,
@@ -92,8 +93,8 @@ impl MipmapGenerator {
 
         let pll = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("mipmap generator pipeline layout"),
-            bind_group_layouts: &[&texture_bgl, &sampler_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&texture_bgl), Some(&sampler_bgl)],
+            immediate_size: 0,
         });
 
         let pipelines = default_formats
@@ -138,7 +139,7 @@ impl MipmapGenerator {
                 targets: &[Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::all() })],
                 compilation_options: PipelineCompilationOptions::default(), // use default WGPU options. New in WGPU 0.20 (JN)
             }),
-            multiview: None,
+            multiview_mask: None,
             cache: None, // no pipeline cache. New in WGPU 21.
         })
     }
@@ -204,12 +205,14 @@ impl MipmapGenerator {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: dst_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             rpass.set_pipeline(pipeline);

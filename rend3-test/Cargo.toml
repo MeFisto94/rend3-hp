@@ -5,7 +5,7 @@ authors = ["The rend3 Developers"]
 edition = "2021"
 description = "Testing utilities for rend3."
 license = "MIT OR Apache-2.0 OR Zlib"
-rust-version = "1.71"
+rust-version.workspace = true
 publish=false
 autotests = false
 

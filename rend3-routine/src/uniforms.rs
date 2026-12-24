@@ -6,7 +6,7 @@ use glam::{Mat4, UVec2, Vec4};
 use rend3::{
     graph::{DataHandle, NodeResourceUsage, RenderGraph, RenderTargetHandle},
     managers::CameraState,
-    util::{bind_merge::BindGroupBuilder, frustum::Frustum},
+    util::{bind_merge::BindGroupBuilder, frustum::Frustum, write_only::WriteOnlyBuffer},
 };
 use wgpu::{BindGroup, BufferUsages};
 
@@ -108,8 +108,8 @@ pub fn add_to_graph<'node>(
             usage: BufferUsages::UNIFORM,
             mapped_at_creation: true,
         });
-        let mut mapping = uniform_buffer.slice(..).get_mapped_range_mut();
-        UniformBuffer::new(&mut *mapping).write(&uniforms).unwrap();
+        let mut mapping = uniform_buffer.slice(..).get_mapped_range_mut().unwrap();
+        UniformBuffer::new(WriteOnlyBuffer(mapping.slice(..))).write(&uniforms).unwrap();
         drop(mapping);
         uniform_buffer.unmap();
 

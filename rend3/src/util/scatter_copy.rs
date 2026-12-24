@@ -10,6 +10,7 @@ use wgpu::{
 use crate::util::{
     bind_merge::{BindGroupBuilder, BindGroupLayoutBuilder},
     math::div_round_up,
+    write_only::WriteOnlyBuffer,
 };
 
 pub struct ScatterData<T> {
@@ -53,8 +54,8 @@ impl ScatterCopy {
 
         let pll = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("ScatterCopy pll"),
-            bind_group_layouts: &[&bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
         });
 
         let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
@@ -89,7 +90,6 @@ impl ScatterCopy {
         let count = data_iterator.len() as u64;
 
         let stride_bytes = size_of_t + 4;
-        let stride_words = (stride_bytes / 4) as usize;
 
         let buffer_size = count * stride_bytes + 8;
         let source_buffer = device.create_buffer(&BufferDescriptor {
@@ -98,27 +98,19 @@ impl ScatterCopy {
             usage: BufferUsages::STORAGE,
             mapped_at_creation: true,
         });
-        let mut mapped_range = source_buffer.slice(..).get_mapped_range_mut();
-        let mapped_slice: &mut [u32] = bytemuck::cast_slice_mut(&mut mapped_range);
+        let mut mapped_range = source_buffer.slice(..).get_mapped_range_mut().unwrap();
 
         let count_u32: u32 = count.try_into().unwrap();
-        mapped_slice[0] = size_of_t_u32 / 4;
-        mapped_slice[1] = count_u32;
+        mapped_range.slice(0..8).copy_from_slice(bytemuck::cast_slice(&[size_of_t_u32 / 4, count_u32]));
 
         for (idx, item) in data_iterator.enumerate() {
             // Add two words for the header.
-            let range_start = idx * stride_words + 2;
-            let range_end = range_start + stride_words;
+            let range_start = idx * stride_bytes as usize + 8;
+            let range_end = range_start + stride_bytes as usize;
 
-            mapped_slice[range_start] = item.word_offset;
-            let mut writer = encase::internal::Writer::new(
-                &item.data,
-                //////bytemuck::cast_slice_mut(&mut mapped_slice[range_start + 1..range_end]),
-                bytemuck::cast_slice_mut::<_, u8>(&mut mapped_slice[range_start + 1..range_end]),
-                ////bytemuck::cast_slice_mut::<_, encase::internal::BufferMut>(&mut mapped_slice[range_start + 1..range_end]),
-                0,
-            )
-            .unwrap();
+            mapped_range.slice(range_start..range_start + 4).copy_from_slice(bytemuck::bytes_of(&item.word_offset));
+            let item_buffer = WriteOnlyBuffer(mapped_range.slice(range_start + 4..range_end));
+            let mut writer = encase::internal::Writer::new(&item.data, item_buffer, 0).unwrap();
             item.data.write_into(&mut writer);
         }
 
@@ -153,20 +145,11 @@ mod test {
 
     impl TestContext {
         fn new() -> Option<Self> {
-            let backends = wgpu::util::backend_bits_from_env().unwrap_or(wgpu::Backends::all());
-            let instance =
-                wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::default() });
-            let adapter = pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, None))?;
-            let (device, queue) = pollster::block_on(adapter.request_device(
-                &wgpu::DeviceDescriptor {
-                    label: None,
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default(),
-                    memory_hints: wgpu::MemoryHints::default(),
-                },
-                None,
-            ))
-            .ok()?;
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+            let adapter =
+                pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(&instance, None)).ok()?;
+            let (device, queue) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
 
             Some(Self { device, queue })
         }
@@ -175,7 +158,7 @@ mod test {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("target buffer"),
                 contents: bytemuck::cast_slice(data),
-                usage: wgpu::BufferUsages::all() - wgpu::BufferUsages::MAP_READ - wgpu::BufferUsages::MAP_WRITE,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             })
         }
 
@@ -201,9 +184,9 @@ mod test {
             self.queue.submit(Some(encoder.finish()));
 
             staging.slice(..).map_async(wgpu::MapMode::Read, |_| ());
-            self.device.poll(wgpu::Maintain::Wait);
+            self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 
-            let res = bytemuck::cast_slice(&staging.slice(..).get_mapped_range()).to_vec();
+            let res = bytemuck::cast_slice(&staging.slice(..).get_mapped_range().unwrap()).to_vec();
 
             res
         }

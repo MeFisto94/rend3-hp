@@ -8,7 +8,7 @@ use rend3::{
     InstanceAdapterDevice, Renderer, ShaderPreProcessor,
 };
 use rend3_routine::base::BaseRenderGraph;
-use wgpu::{Instance, PresentMode, SurfaceError};
+use wgpu::{CurrentSurfaceTexture, Instance, PresentMode};
 use winit::{
     error::EventLoopError,
     event::Event,
@@ -325,15 +325,19 @@ pub async fn async_start<A: App<T> + 'static, T: 'static>(mut app: A, window_att
             }
 
             let surface_texture = match surface.get_current_texture() {
-                Ok(texture) => texture,
-                Err(SurfaceError::Outdated) => {
+                CurrentSurfaceTexture::Success(texture) => texture,
+                CurrentSurfaceTexture::Suboptimal(texture) => {
+                    stored_surface_info.requires_reconfigure = true;
+                    texture
+                }
+                CurrentSurfaceTexture::Outdated => {
                     stored_surface_info.requires_reconfigure = true;
                     return;
                 }
-                Err(SurfaceError::Timeout) => {
+                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => {
                     return;
                 }
-                Err(SurfaceError::OutOfMemory | SurfaceError::Lost) => panic!("Surface OOM"),
+                CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => panic!("Surface lost"),
             };
 
             let current_time = web_time::Instant::now();
@@ -355,7 +359,7 @@ pub async fn async_start<A: App<T> + 'static, T: 'static>(mut app: A, window_att
                 delta_t_seconds,
             });
 
-            surface_texture.present();
+            renderer.queue.present(surface_texture);
 
             app.handle_redraw_done(&window); // standard action is to redraw, but that can be overridden.
         } else {

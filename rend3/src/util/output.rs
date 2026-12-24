@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use wgpu::{SurfaceTexture, TextureView};
+use wgpu::{Queue, SurfaceTexture, TextureView};
 
 /// Anything that resembles a surface to render to.
 pub enum OutputFrame {
@@ -22,9 +22,9 @@ impl OutputFrame {
     }
 
     /// Present the surface, if needed.
-    pub fn present(self) {
+    pub fn present(self, queue: &Queue) {
         if let Self::SurfaceAcquired { surface_tex: surface, .. } = self {
-            surface.present();
+            queue.present(surface);
         }
     }
 }

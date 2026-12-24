@@ -9,7 +9,7 @@ repository = "https://github.com/BVE-Reborn/rend3"
 license = "MIT OR Apache-2.0 OR Zlib"
 keywords = ["3d", "graphics", "rend3", "renderer", "wgpu"]
 categories = ["game-development", "graphics", "rendering", "rendering::engine", "wasm"]
-rust-version = "1.71"
+rust-version.workspace = true
 
 [dependencies]
 arrayvec = "0.7"
@@ -20,7 +20,6 @@ encase = { workspace = true }
 flume = "0.11"
 glam = { workspace = true }
 log = "0.4"
-naga = { version = "22.1", features = ["wgsl-in"] }
 ordered-float = "4"
 parking_lot = "0.12"
 profiling = {version = "1", default-features = false }
