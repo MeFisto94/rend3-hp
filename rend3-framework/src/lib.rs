@@ -372,7 +372,15 @@ impl<A: App<T>, T: 'static> AppHandler<A, T> {
                 self.redraw_skipped = true;
                 return;
             }
-            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => panic!("Surface lost"),
+            CurrentSurfaceTexture::Lost => {
+                log::warn!("Surface lost, creating a new one");
+                // The window can't have two of them at the same time.
+                self.surface = None;
+                self.create_surface();
+                self.window.request_redraw();
+                return;
+            }
+            CurrentSurfaceTexture::Validation => panic!("Invalid use of the surface"),
         };
 
         let current_time = web_time::Instant::now();
@@ -401,8 +409,7 @@ impl<A: App<T>, T: 'static> AppHandler<A, T> {
         match *event {
             Event::Resumed => {
                 if self.surface.is_none() {
-                    self.surface = Some(Arc::new(self.instance.create_surface(self.window.clone()).unwrap()));
-                    self.surface_info.requires_reconfigure = true;
+                    self.create_surface();
                 }
                 self.suspended = false;
                 self.repeat_skipped_redraw();
@@ -434,6 +441,11 @@ impl<A: App<T>, T: 'static> AppHandler<A, T> {
             }
             _ => {}
         }
+    }
+
+    fn create_surface(&mut self) {
+        self.surface = Some(Arc::new(self.instance.create_surface(self.window.clone()).unwrap()));
+        self.surface_info.requires_reconfigure = true;
     }
 
     /// Applications usually request the next redraw when they are done with the current one. If one is lost, they would

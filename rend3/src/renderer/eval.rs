@@ -145,41 +145,42 @@ pub fn evaluate_instructions(renderer: &Renderer) -> InstructionEvaluationOutput
                         &mut data_core.material_manager,
                     );
                 }
+                // Another thread can get the handle again as soon as it is deallocated, so that always has to come last.
                 InstructionKind::DeleteMesh { handle } => {
+                    renderer.mesh_manager.remove(handle);
                     renderer.resource_handle_allocators.mesh.deallocate(handle);
-                    renderer.mesh_manager.remove(handle)
                 }
                 InstructionKind::DeleteSkeleton { handle } => {
+                    data_core.skeleton_manager.remove(&renderer.mesh_manager, handle);
                     renderer.resource_handle_allocators.skeleton.deallocate(handle);
-                    data_core.skeleton_manager.remove(&renderer.mesh_manager, handle)
                 }
                 InstructionKind::DeleteTexture2D { handle } => {
+                    data_core.d2_texture_manager.remove(handle);
                     renderer.resource_handle_allocators.d2_texture.deallocate(handle);
-                    data_core.d2_texture_manager.remove(handle)
                 }
                 InstructionKind::DeleteTextureCube { handle } => {
+                    data_core.d2c_texture_manager.remove(handle);
                     renderer.resource_handle_allocators.d2c_texture.deallocate(handle);
-                    data_core.d2c_texture_manager.remove(handle)
                 }
                 InstructionKind::DeleteMaterial { handle } => {
+                    data_core.material_manager.remove(handle);
                     renderer.resource_handle_allocators.material.deallocate(handle);
-                    data_core.material_manager.remove(handle)
                 }
                 InstructionKind::DeleteObject { handle } => {
+                    data_core.object_manager.remove(handle);
                     renderer.resource_handle_allocators.object.deallocate(handle);
-                    data_core.object_manager.remove(handle)
                 }
                 InstructionKind::DeleteDirectionalLight { handle } => {
+                    data_core.directional_light_manager.remove(handle);
                     renderer.resource_handle_allocators.directional_light.deallocate(handle);
-                    data_core.directional_light_manager.remove(handle)
                 }
                 InstructionKind::DeletePointLight { handle } => {
-                    renderer.resource_handle_allocators.point_light.deallocate(handle);
                     data_core.point_light_manager.remove(handle);
+                    renderer.resource_handle_allocators.point_light.deallocate(handle);
                 }
                 InstructionKind::DeleteGraphData { handle } => {
-                    renderer.resource_handle_allocators.graph_storage.deallocate(handle);
                     data_core.graph_storage.remove(&handle);
+                    renderer.resource_handle_allocators.graph_storage.deallocate(handle);
                 }
             }
         }
