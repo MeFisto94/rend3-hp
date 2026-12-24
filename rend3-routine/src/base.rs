@@ -291,18 +291,22 @@ impl<'a, 'node> BaseRenderGraphIntermediateState<'a, 'node> {
 
             let routines = [&self.inputs.routines.pbr.opaque_depth, &self.inputs.routines.pbr.cutout_depth];
             for routine in routines {
-                routine.add_forward_to_graph(ForwardRoutineArgs {
-                    graph: self.graph,
-                    label: &format!("pbr shadow renderering S{shadow_index}"),
-                    camera: CameraSpecifier::Shadow(shadow_index as u32),
-                    binding_data: forward::ForwardRoutineBindingData {
-                        whole_frame_uniform_bg: self.shadow_uniform_bg,
-                        per_material_bgl: &self.inputs.routines.pbr.per_material,
-                        extra_bgs: None,
+                routine.add_forward_to_graph(
+                    ForwardRoutineArgs {
+                        graph: self.graph,
+                        label: &format!("pbr shadow renderering S{shadow_index}"),
+                        camera: CameraSpecifier::Shadow(shadow_index as u32),
+                        binding_data: forward::ForwardRoutineBindingData {
+                            whole_frame_uniform_bg: self.shadow_uniform_bg,
+                            per_material_bgl: &self.inputs.routines.pbr.per_material,
+                            extra_bgs: None,
+                        },
+                        samples: SampleCount::One,
+                        renderpass: renderpass.clone(),
                     },
-                    samples: SampleCount::One,
-                    renderpass: renderpass.clone(),
-                }, |_| (), |_, _, _| ());
+                    |_| (),
+                    |_, _, _| (),
+                );
             }
         }
     }
@@ -323,9 +327,31 @@ impl<'a, 'node> BaseRenderGraphIntermediateState<'a, 'node> {
     pub fn pbr_render(&mut self) {
         let routines = [&self.inputs.routines.pbr.opaque_routine, &self.inputs.routines.pbr.cutout_routine];
         for routine in routines {
-            routine.add_forward_to_graph(ForwardRoutineArgs {
+            routine.add_forward_to_graph(
+                ForwardRoutineArgs {
+                    graph: self.graph,
+                    label: "PBR Forward Pass",
+                    camera: CameraSpecifier::Viewport,
+                    binding_data: forward::ForwardRoutineBindingData {
+                        whole_frame_uniform_bg: self.forward_uniform_bg,
+                        per_material_bgl: &self.inputs.routines.pbr.per_material,
+                        extra_bgs: None,
+                    },
+                    samples: self.inputs.target.samples,
+                    renderpass: self.primary_renderpass.clone(),
+                },
+                |_| (),
+                |_, _, _| (),
+            );
+        }
+    }
+
+    /// Render the PBR materials.
+    pub fn pbr_forward_rendering_transparent(&mut self) {
+        self.inputs.routines.pbr.blend_routine.add_forward_to_graph(
+            ForwardRoutineArgs {
                 graph: self.graph,
-                label: "PBR Forward Pass",
+                label: "PBR Forward Transparent",
                 camera: CameraSpecifier::Viewport,
                 binding_data: forward::ForwardRoutineBindingData {
                     whole_frame_uniform_bg: self.forward_uniform_bg,
@@ -334,24 +360,10 @@ impl<'a, 'node> BaseRenderGraphIntermediateState<'a, 'node> {
                 },
                 samples: self.inputs.target.samples,
                 renderpass: self.primary_renderpass.clone(),
-            }, |_| (), |_, _, _| ());
-        }
-    }
-
-    /// Render the PBR materials.
-    pub fn pbr_forward_rendering_transparent(&mut self) {
-        self.inputs.routines.pbr.blend_routine.add_forward_to_graph(ForwardRoutineArgs {
-            graph: self.graph,
-            label: "PBR Forward Transparent",
-            camera: CameraSpecifier::Viewport,
-            binding_data: forward::ForwardRoutineBindingData {
-                whole_frame_uniform_bg: self.forward_uniform_bg,
-                per_material_bgl: &self.inputs.routines.pbr.per_material,
-                extra_bgs: None,
             },
-            samples: self.inputs.target.samples,
-            renderpass: self.primary_renderpass.clone(),
-        }, |_| (), |_, _, _| ());
+            |_| (),
+            |_, _, _| (),
+        );
     }
 
     /// Tonemap onto the given render target.

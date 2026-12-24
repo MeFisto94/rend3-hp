@@ -1,10 +1,10 @@
 use std::{
     any::Any,
-    rc::{Rc},
     cell::{RefCell, UnsafeCell},
     collections::hash_map::Entry,
     marker::PhantomData,
     ops::Range,
+    rc::Rc,
     sync::Arc,
 };
 
@@ -623,7 +623,7 @@ impl<'node> RenderGraph<'node> {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        Rc::new(RefCell::new(render_pass.forget_lifetime()))  // return internally mutable form not tied to encoder lifetime
+        Rc::new(RefCell::new(render_pass.forget_lifetime())) // return internally mutable form not tied to encoder lifetime
     }
 }
 

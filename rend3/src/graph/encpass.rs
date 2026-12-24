@@ -1,6 +1,6 @@
+use std::cell::RefCell;
 use std::mem;
 use std::rc::Rc;
-use std::cell::RefCell;
 use wgpu::{CommandEncoder, RenderPass};
 use wgpu_profiler::ProfilerCommandRecorder;
 
@@ -10,7 +10,7 @@ use crate::graph::DeclaredDependency;
 pub struct RenderPassHandle;
 
 #[derive(Default)]
-/// Encoder or RenderPass. 
+/// Encoder or RenderPass.
 /// Now uses Rc and RefCell rather than unsafe.
 pub(super) enum RenderGraphEncoderOrPassInner {
     Encoder(Rc<RefCell<CommandEncoder>>),
