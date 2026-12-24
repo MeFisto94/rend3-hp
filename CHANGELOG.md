@@ -30,6 +30,21 @@ Per Keep a Changelog there are 6 main categories of changes:
 - [v0.0.1](#v001)
 - [Diffs](#diffs)
 
+## v0.30.0
+
+See the [migration guide](MIGRATION.md) for the necessary changes.
+
+### Changes
+- Upgraded dependent packages to WGPU 30, and appropriate versions of Egui, Winit, glam and encase.
+- rend3: exports the `wgpu`, `encase`, `glam` and `wgpu_profiler` that it uses.
+- rend3: the GpuDriven profile only requires the features that rend3 uses.
+- rend3-framework: uses winit's `ApplicationHandler`. The `App` trait stays the same.
+### Fixes
+- rend3: adding a mesh while another one is deleted could remove the new mesh instead.
+- rend3-routine: the depth pass used the wrong mip level for alpha cutouts.
+- rend3-framework: a lost surface is created again instead of panicking.
+- rend3-framework: continues to draw after a frame had to be skipped.
+
 ## v0.23.1
 
 ### Major Changes

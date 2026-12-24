@@ -120,6 +120,12 @@ pub mod managers {
     pub use texture::*;
 }
 
+// Users have to use the same versions of these.
+pub use encase;
+pub use glam;
+pub use wgpu;
+pub use wgpu_profiler;
+
 /// Reexport of [`rend3_types`] with some added wgpu re-exports.
 pub mod types {
     pub use rend3_types::*;
