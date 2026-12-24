@@ -6,8 +6,23 @@ on:
   pull_request:
 
 env:
-  RUSTFLAGS: -D warnings
+  RUST_VERSION: "1.99.1"
+  # dead_code: the derives of encase generate unused functions.
+  # deprecated: needs the port to winit's ApplicationHandler.
+  RUSTFLAGS: -D warnings -A dead_code -A deprecated
   RUSTDOCFLAGS: -D warnings
+  # Existing code that newer versions of clippy complain about.
+  CLIPPY_FLAGS: >-
+    -A clippy::borrow_deref_ref
+    -A clippy::collapsible_match
+    -A clippy::derivable_impls
+    -A clippy::multiple_bound_locations
+    -A clippy::needless_borrow
+    -A clippy::ptr_arg
+    -A clippy::unnecessary_first_then_check
+    -A clippy::unnecessary_get_then_check
+    -A clippy::unnecessary_map_or
+    -A clippy::useless_borrows_in_formatting
 
 jobs:
   build:
@@ -22,11 +37,12 @@ jobs:
             target: "wasm32-unknown-unknown"
 
           # native
+          # Pinned, as the version of mesa affects the image comparisons.
           - name: "linux"
-            os: "ubuntu-latest"
+            os: "ubuntu-24.04"
             target: "x86_64-unknown-linux-gnu"
           - name: "mac"
-            os: "macos-14"
+            os: "macos-latest"
             target: "aarch64-apple-darwin"
           - name: "windows"
             os: "windows-latest"
@@ -36,52 +52,55 @@ jobs:
     name: ${{ matrix.name }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Rust toolchain
         id: setup-rust
         run: |
-          rustup toolchain install 1.76 -c clippy -t ${{ matrix.target }}
+          rustup toolchain install ${{ env.RUST_VERSION }} -c clippy -t ${{ matrix.target }}
 
-      - name: Install cargo-nextest and cargo-llvm-cov
+      - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
 
       - name: caching
         uses: Swatinem/rust-cache@v2
-        if: matrix.os[1] != 'gpu'
         with:
           key: ${{ matrix.target }}-b # suffix for cache busting
 
       - name: build
         run: |
-          cargo +1.76 build --target ${{ matrix.target }} --profile ci
-        if: matrix.target != 'wasm32-unknown-unknown'
+          cargo +${{ env.RUST_VERSION }} build --target ${{ matrix.target }} --profile ci
+        if: matrix.name != 'wasm'
 
       - name: clippy (rend3-gltf featureless)
         run: |
-          cargo +1.76 clippy --target ${{ matrix.target }} --profile ci -p rend3-gltf --no-default-features
+          cargo +${{ env.RUST_VERSION }} clippy --target ${{ matrix.target }} --profile ci -p rend3-gltf --no-default-features -- ${{ env.CLIPPY_FLAGS }}
 
       - name: clippy
         run: |
-          cargo +1.76 clippy --target ${{ matrix.target }} --profile ci
+          cargo +${{ env.RUST_VERSION }} clippy --target ${{ matrix.target }} --profile ci --workspace --all-targets -- ${{ env.CLIPPY_FLAGS }}
 
       - name: doc
         run: |
-          cargo +1.76 doc --target ${{ matrix.target }} --profile ci --no-deps
+          cargo +${{ env.RUST_VERSION }} doc --target ${{ matrix.target }} --profile ci --no-deps
 
-      - name: download test resources
-        if: matrix.os != 'macos-14' && matrix.target != 'wasm32-unknown-unknown'
+      # The windows runner has no vulkan driver, so it skips all tests that need a GPU.
+      - name: set up software vulkan and test resources
+        if: matrix.name == 'linux'
         run: |
-          bash ./build.bash download-assets
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          bash ./build.bash download-default-scene
+          echo "REND3_TEST_REQUIRE_GPU=1" >> "$GITHUB_ENV"
 
       - name: test
-        if: matrix.os != 'macos-14' && matrix.target != 'wasm32-unknown-unknown'
+        if: matrix.name == 'linux' || matrix.name == 'windows'
         run: |
-          cargo +1.76 nextest run --target ${{ matrix.target }} --cargo-profile ci --no-fail-fast
+          cargo +${{ env.RUST_VERSION }} nextest run --target ${{ matrix.target }} --cargo-profile ci --no-fail-fast
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         # always run
         if: ${{ !cancelled() }}
         with:
@@ -94,22 +113,22 @@ jobs:
   cargo-fmt:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Rust toolchain
         id: setup-rust
         run: |
-          rustup toolchain install 1.76 -c rustfmt
+          rustup toolchain install ${{ env.RUST_VERSION }} -c rustfmt
 
       - name: format
         run: |
-          cargo +1.76 fmt --check
+          cargo +${{ env.RUST_VERSION }} fmt --check
 
   cargo-deny:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v1
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           log-level: warn
           command: check

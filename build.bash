@@ -31,9 +31,12 @@ case $1 in
         cargo clippy --target wasm32-unknown-unknown --workspace --exclude rend3-imgui --exclude rend3-imgui-example
         cargo deny --all-features check
     ;;
-    download-assets)
-        curl https://cdn.cwfitz.com/scenes/rend3-default-scene.tar -o ./examples/src/scene_viewer/resources/rend3-default-scene.tar
+    download-default-scene)
+        curl --fail https://cdn.cwfitz.com/scenes/rend3-default-scene.tar -o ./examples/src/scene_viewer/resources/rend3-default-scene.tar
         tar xf ./examples/src/scene_viewer/resources/rend3-default-scene.tar -C ./examples/src/scene_viewer/resources
+    ;;
+    download-assets)
+        "$0" download-default-scene
         curl https://cdn.cwfitz.com/scenes/bistro-full.zip -o ./examples/src/scene_viewer/resources/bistro-full.zip
         unzip ./examples/src/scene_viewer/resources/bistro-full.zip -d ./examples/src/scene_viewer/resources
     ;;
@@ -52,7 +55,8 @@ case $1 in
         echo "Subcommands:"
         echo "help                         This message."
         echo "update-readme                Rebuilds the README.md file from the rend3 crate docs."
-        echo "download-assets              Downloads the assets used in the examples/tests."
+        echo "download-default-scene       Downloads the scene used in the scene viewer and its test."
+        echo "download-assets              Downloads all assets used in the examples/tests, including bistro (800 MB)."
         echo "web-bin [release] <BINARY>   Builds BINARY as wasm, and runs wasm-bindgen on the result."
         echo "serve                        Serve a web server from target/generated using simple-http-server."
 esac
