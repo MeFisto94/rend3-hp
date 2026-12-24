@@ -12,6 +12,30 @@ members = [
     "rend3-types",
 ]
 
+[workspace.package]
+version = "0.23.1"
+
+# Everything that has to match between the crates, or between rend3 and its users.
+[workspace.dependencies]
+rend3 = { version = "0.23.1", path = "rend3" }
+rend3-anim = { version = "0.23.1", path = "rend3-anim" }
+rend3-egui = { version = "0.23.1", path = "rend3-egui" }
+rend3-framework = { version = "0.23.1", path = "rend3-framework" }
+rend3-gltf = { version = "0.23.1", path = "rend3-gltf" }
+rend3-routine = { version = "0.23.1", path = "rend3-routine" }
+rend3-test = { version = "0.23.1", path = "rend3-test" }
+rend3-types = { version = "0.23.1", path = "rend3-types" }
+
+egui = "0.30"
+egui-wgpu = "0.30"
+egui-winit = { version = "0.30", default-features = false }
+encase = { version = "0.9", features = ["glam"] }
+glam = { version = "0.28", features = ["bytemuck"] }
+wgpu = "23.0"
+wgpu-profiler = "0.19"
+wgt = { package = "wgpu-types", version = "23.0" }
+winit = "0.30"
+
 [profile.ci]
 inherits = "dev"
 debug = false
