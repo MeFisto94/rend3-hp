@@ -8,9 +8,7 @@ pub async fn triangle() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     // Clockwise triangle
     let mesh = MeshBuilder::new(
@@ -47,9 +45,7 @@ pub async fn sample_coverage() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     let material = runner.add_unlit_material(Vec4::ONE);
 

@@ -12,9 +12,7 @@ pub async fn deuplicate_object_retain() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     runner.set_camera_data(Camera {
         projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
@@ -69,9 +67,7 @@ pub async fn multi_frame_add() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     let material = runner.add_unlit_material(Vec4::ONE);
 

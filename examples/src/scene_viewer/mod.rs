@@ -726,6 +726,7 @@ async fn default_scene() {
 
 #[cfg(test)]
 #[rend3_test::test_attr]
+#[ignore = "needs the bistro scene (800 MB), see `build.bash download-assets`"]
 async fn bistro() {
     let mut app = SceneViewer::default();
     app.file_to_load = Some("src/scene_viewer/resources/bistro-full/bistro.gltf".into());

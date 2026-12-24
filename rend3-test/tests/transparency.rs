@@ -11,9 +11,7 @@ pub async fn transparency() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     runner.set_camera_data(Camera {
         projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
@@ -45,6 +43,50 @@ pub async fn transparency() -> anyhow::Result<()> {
     runner
         .render_and_compare(FrameRenderSettings::new(), "tests/results/transparency/blending.png", Threshold::Mean(0.0))
         .await?;
+
+    Ok(())
+}
+
+/// Transparent objects need to be blended from back to front, no matter in which order they were added,
+/// and the result needs to be the same every frame.
+#[test_attr]
+pub async fn blending_order() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+    runner.set_camera_data(Camera {
+        projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
+        view: Mat4::IDENTITY,
+    });
+
+    // From far to near
+    let layers = [(Vec3::X, 0.75), (Vec3::Y, 0.5), (Vec3::Z, 0.25)]
+        .map(|(color, depth)| (runner.add_transparent_material(color.extend(0.5)), depth));
+
+    let mut expected = None;
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let _objects = order.map(|index| {
+            let (material, depth) = &layers[index];
+            runner.plane(
+                material.clone(),
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(-0.5, 0.5, 0.5),
+                    Quat::IDENTITY,
+                    Vec3::new(0.0, 0.0, *depth),
+                ),
+            )
+        });
+
+        for frame in 0..4 {
+            let image = runner.render_frame(FrameRenderSettings::new()).await?;
+            let [r, g, b, _] = image.get_pixel(image.width() / 2, image.height() / 2).0;
+
+            assert!(b > g && g > r && r > 0, "wrong blending, order {order:?}, frame {frame}: {:?}", [r, g, b]);
+            assert_eq!(*expected.get_or_insert([r, g, b]), [r, g, b], "order {order:?}, frame {frame}");
+        }
+    }
 
     Ok(())
 }

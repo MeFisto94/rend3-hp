@@ -9,9 +9,7 @@ pub async fn empty() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad).build().await?;
 
     runner.set_camera_data(Camera {
         projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
@@ -39,9 +37,7 @@ pub async fn triangle() -> anyhow::Result<()> {
         .context("InstanceAdapterDevice creation failed")?;
 
     for (handedness, winding, visible) in tests {
-        let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(handedness).build().await else {
-            return Ok(());
-        };
+        let runner = TestRunner::builder().iad(iad.clone()).handedness(handedness).build().await?;
 
         // Clockwise triangle
         let mesh = MeshBuilder::new(
@@ -99,9 +95,7 @@ pub async fn coordinate_space() -> anyhow::Result<()> {
     let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
         .context("InstanceAdapterDevice creation failed")?;
 
-    let Ok(runner) = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await else {
-        return Ok(());
-    };
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
 
     let _objects = tests.map(|(_name, right_vector, up_vector, camera_vector)| {
         // Clockwise triangle
