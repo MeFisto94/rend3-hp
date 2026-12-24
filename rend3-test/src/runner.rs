@@ -233,7 +233,14 @@ pub fn compare_image_to_path(
         };
 
         let expected_rgb = expected.into_rgb8();
-        let test_rgb: image::RgbImage = test_rgba.convert();
+        let mut test_rgb: image::RgbImage = test_rgba.convert();
+
+        // Drivers round differently when converting to sRGB, so being off by one isn't a difference.
+        for (test, expected) in test_rgb.iter_mut().zip(expected_rgb.iter()) {
+            if test.abs_diff(*expected) <= 1 {
+                *test = *expected;
+            }
+        }
 
         let expected_flip =
             nv_flip::FlipImageRgb8::with_data(expected_rgb.width(), expected_rgb.height(), &expected_rgb);
