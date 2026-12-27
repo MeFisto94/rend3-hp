@@ -57,6 +57,49 @@ pub async fn deuplicate_object_retain() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Ensure that materials and objects can be added and removed in the same frame, and that their indices can be
+/// used again. Updating the buffers used to panic because of the unused material.
+#[test_attr]
+pub async fn add_and_remove_in_one_frame() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+    runner.set_camera_data(Camera {
+        projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
+        view: Mat4::IDENTITY,
+    });
+
+    let transform =
+        |x| Mat4::from_scale_rotation_translation(Vec3::new(-0.25, 0.25, 0.25), Quat::IDENTITY, Vec3::new(x, 0.0, 0.0));
+
+    let material = runner.add_unlit_material(Vec4::ONE);
+    let removed = runner.plane(material, transform(0.5));
+    runner.set_object_transform(&removed, transform(0.0));
+    drop(removed);
+    // Removed right away, while the material of an object is only removed in the frame after the object.
+    drop(runner.add_unlit_material(Vec4::ONE));
+    runner.render_frame(FrameRenderSettings::new()).await?;
+
+    // Takes the indices of the removed ones.
+    let material = runner.add_unlit_material(Vec4::ONE);
+    let object = runner.plane(material, transform(0.5));
+    runner.set_object_transform(&object, transform(0.0));
+    runner.set_object_transform(&object, transform(-0.5));
+
+    // One object on the left, the same as in the test above.
+    runner
+        .render_and_compare(
+            FrameRenderSettings::new(),
+            "tests/results/object/duplicate-object-retain-left.png",
+            Threshold::Mean(0.0),
+        )
+        .await?;
+
+    Ok(())
+}
+
 /// There was a bug in the culling implementation where the per-material buffer
 /// was never resized to fit the number of objects in the scene once it was initially
 /// created. This manifested as objects above the initial frame count would get all-zero

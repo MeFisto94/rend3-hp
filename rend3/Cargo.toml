@@ -35,6 +35,7 @@ replace = "[Unreleased](https://github.com/BVE-Reborn/rend3/compare/v{{version}}
 [dependencies]
 arrayvec = "0.7"
 bimap = "0.6"
+bit-set = { version = "0.10", default-features = false }
 bitflags = "2"
 bumpalo = "3"
 bytemuck = "1"
