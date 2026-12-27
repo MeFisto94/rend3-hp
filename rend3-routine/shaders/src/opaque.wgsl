@@ -491,8 +491,8 @@ fn fs_main(vs_out: VertexOutput) -> @location(0) vec4<f32> {
 
         var shadow_value = 1.0;
         if (
-            any(shadow_flipped >= top_left) && // XY lower
-            any(shadow_flipped <= top_right) && // XY upper
+            all(shadow_coords >= top_left) && // XY lower
+            all(shadow_coords <= top_right) && // XY upper
             shadow_ndc.z >= 0.0 && // Z lower
             shadow_ndc.z <= 1.0 // Z upper
         ) {
