@@ -10,7 +10,7 @@ use rend3::{
     },
     util::{
         bind_merge::{BindGroupBuilder, BindGroupLayoutBuilder},
-        math::div_round_up,
+        math::{div_round_up, round_up},
         write_only::WriteOnlyBuffer,
     },
     ShaderPreProcessor,
@@ -50,14 +50,18 @@ pub struct GpuSkinningInput {
 /// The two buffers uploaded to the GPU during pre-skinning.
 pub struct PreSkinningBuffers {
     gpu_skinning_inputs: Buffer,
+    /// Distance in bytes between the inputs of two skeletons.
+    skinning_input_stride: u64,
     joint_matrices: Buffer,
 }
 
 fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBuffers {
     profiling::scope!("Building GPU Skinning Input Data");
 
-    let skinning_inputs_size =
-        ctx.data_core.skeleton_manager.skeletons().len() as u64 * GpuSkinningInput::SHADER_SIZE.get();
+    // Every skeleton binds its own input with a dynamic offset, which has to be aligned.
+    let skinning_input_stride =
+        round_up(GpuSkinningInput::SHADER_SIZE.get(), ctx.renderer.limits.min_storage_buffer_offset_alignment as u64);
+    let skinning_inputs_size = ctx.data_core.skeleton_manager.skeletons().len() as u64 * skinning_input_stride;
     let gpu_skinning_inputs = ctx.renderer.device.create_buffer(&BufferDescriptor {
         label: Some("skinning inputs"),
         size: skinning_inputs_size,
@@ -73,7 +77,6 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
     });
 
     let mut skinning_input_range = gpu_skinning_inputs.slice(..).get_mapped_range_mut().unwrap();
-    let mut skinning_input_data = encase::DynamicStorageBuffer::new(WriteOnlyBuffer(skinning_input_range.slice(..)));
     let mut joint_matrices_data = joint_matrices.slice(..).get_mapped_range_mut().unwrap();
 
     // Skeletons have a variable number of joints, so we need to keep track of
@@ -81,7 +84,7 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
     let mut joint_matrix_idx = 0;
 
     // Iterate over the skeletons, fill the buffers
-    for skeleton in ctx.data_core.skeleton_manager.skeletons() {
+    for (i, skeleton) in ctx.data_core.skeleton_manager.skeletons().enumerate() {
         let mut input = GpuSkinningInput {
             base_position_offset: u32::MAX,
             base_normal_offset: u32::MAX,
@@ -115,7 +118,8 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
             }
         }
 
-        skinning_input_data.write(&input).unwrap();
+        let input_start = i * skinning_input_stride as usize;
+        encase::StorageBuffer::new(WriteOnlyBuffer(skinning_input_range.slice(input_start..))).write(&input).unwrap();
 
         // The length of the buffer is exactly the sum of the lengths of all joint matrix vectors.
         let start = joint_matrix_idx as usize * mem::size_of::<Mat4>();
@@ -129,7 +133,7 @@ fn build_gpu_skinning_input_buffers(ctx: &NodeExecutionContext) -> PreSkinningBu
     gpu_skinning_inputs.unmap();
     joint_matrices.unmap();
 
-    PreSkinningBuffers { gpu_skinning_inputs, joint_matrices }
+    PreSkinningBuffers { gpu_skinning_inputs, skinning_input_stride, joint_matrices }
 }
 
 /// Holds the necessary wgpu data structures for the GPU skinning compute pass
@@ -185,7 +189,7 @@ impl GpuSkinner {
             encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("GPU Skinning"), timestamp_writes: None });
         cpass.set_pipeline(&self.pipeline);
         for (i, skel) in ctx.data_core.skeleton_manager.skeletons().enumerate() {
-            let offset = (i as u64 * GpuSkinningInput::SHADER_SIZE.get()) as u32;
+            let offset = (i as u64 * buffers.skinning_input_stride) as u32;
             cpass.set_bind_group(0, &bg, &[offset]);
 
             let num_workgroups = div_round_up(skel.vertex_count, Self::WORKGROUP_SIZE);
