@@ -119,3 +119,54 @@ pub async fn shadow_bounds_single_light() -> anyhow::Result<()> {
 pub async fn shadow_bounds_multiple_lights() -> anyhow::Result<()> {
     shadow_bounds(&[(2.0, 256), (1.0, 128), (1.5, 128)]).await
 }
+
+/// A light can point straight down or up. The shadow map used to have no valid orientation then.
+#[test_attr]
+pub async fn vertical_light() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    // The side of the plane that the light and the camera are on.
+    for side in [1.0, -1.0] {
+        let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+        let _light = runner.renderer.add_directional_light(DirectionalLight {
+            color: Vec3::ONE,
+            resolution: 256,
+            intensity: 1.0,
+            direction: Vec3::new(0.0, -side, 0.0),
+            distance: 2.0,
+        });
+
+        let material = runner.add_lit_material(Vec4::ONE);
+        let cuboid = |center, half_size| {
+            runner.cube(material.clone(), Mat4::from_scale_rotation_translation(half_size, Quat::IDENTITY, center))
+        };
+        let _plane = cuboid(Vec3::new(0.0, -0.01 * side, 0.0), Vec3::new(2.0, 0.01, 2.0));
+        // The camera is between the box and the plane, so it only sees the shadow.
+        let _box = cuboid(Vec3::new(0.3, 0.65 * side, -0.2), Vec3::new(0.2, 0.01, 0.1));
+
+        runner.set_camera_data(Camera {
+            projection: rend3::types::CameraProjection::Orthographic { size: Vec3A::new(2.0, 2.0, 0.6) },
+            view: camera::lh::view::look_at_mat4(Vec3::new(0.0, 0.25 * side, 0.0), Vec3::ZERO, Vec3::Z),
+        });
+
+        let image = runner.render_frame(FrameRenderSettings::new().size(128)?).await?;
+        for (pixel_x, pixel_y, pixel) in image.enumerate_pixels() {
+            let x = ((pixel_x as f32 + 0.5) / 64.0 - 1.0) * side;
+            let z = 1.0 - (pixel_y as f32 + 0.5) / 64.0;
+
+            // Negative inside of the box
+            let distance = f32::max((x - 0.3).abs() - 0.2, (z + 0.2).abs() - 0.1);
+
+            // The edges are blurry.
+            if distance.abs() < 0.04 {
+                continue;
+            }
+
+            assert_eq!(pixel[0] == 0, distance < 0.0, "light from side {side} at {x}, {z}: {pixel:?}");
+        }
+    }
+
+    Ok(())
+}

@@ -16,7 +16,10 @@ pub(super) fn shadow_camera(l: &InternalDirectionalLight, user_camera: &CameraSt
         Handedness::Right => rh::view::look_at_mat4,
     };
 
-    let origin_view = look_at(Vec3::ZERO, l.inner.direction, Vec3::Y);
+    // Up must not be parallel to the direction of the light.
+    let up = if l.inner.direction.normalize().y.abs() < 0.999 { Vec3::Y } else { Vec3::Z };
+
+    let origin_view = look_at(Vec3::ZERO, l.inner.direction, up);
     let camera_origin_view = origin_view.transform_point3(camera_location);
 
     let offset = camera_origin_view.truncate() % shadow_texel_size;
@@ -28,7 +31,7 @@ pub(super) fn shadow_camera(l: &InternalDirectionalLight, user_camera: &CameraSt
     CameraState::new(
         Camera {
             projection: CameraProjection::Orthographic { size: Vec3A::splat(l.inner.distance) },
-            view: look_at(new_shadow_location, new_shadow_location + l.inner.direction, Vec3::Y),
+            view: look_at(new_shadow_location, new_shadow_location + l.inner.direction, up),
         },
         user_camera.handedness(),
         None,
