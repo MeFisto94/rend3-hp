@@ -44,6 +44,7 @@ See the [migration guide](MIGRATION.md) for the necessary changes.
 - rend3: the time to move objects grew with the square of their number.
 - rend3: directional lights that point straight up or down had no valid shadow map.
 - rend3: panics when a material requires an attribute that it doesn't list as supported. The check tested the mesh instead.
+- rend3: render targets with a `depth` of more than one only had one layer.
 - rend3-routine: the depth pass used the wrong mip level for alpha cutouts.
 - rend3-routine: skinning panicked as soon as there was more than one skeleton.
 - rend3-routine: shadows continued outside of the shadow map, and lights could use the shadow map of another light. Shaders with a copy of the light loop from `opaque.wgsl` need the same change.

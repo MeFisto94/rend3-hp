@@ -1,3 +1,4 @@
+mod graph;
 mod msaa;
 mod object;
 mod shadow;
