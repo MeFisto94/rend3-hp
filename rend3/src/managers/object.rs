@@ -1,4 +1,7 @@
-use std::{any::TypeId, ops::Range};
+use std::{
+    any::{type_name, TypeId},
+    ops::Range,
+};
 
 use bytemuck::Zeroable;
 use encase::ShaderType;
@@ -225,18 +228,13 @@ pub(super) struct ObjectAddCallbackArgs<'a> {
 }
 
 pub(super) fn object_add_callback<M: Material>(_material: &M, args: ObjectAddCallbackArgs<'_>) {
-    // Make sure all required attributes are in the mesh and the supported attribute list.
-    for &required_attribute in M::required_attributes().into_iter() {
-        // We can just directly use the internal mesh, as every attribute in the skeleton is also in the mesh.
-        let found_in_mesh = args.internal_mesh.vertex_attribute_ranges.iter().any(|&(id, _)| id == required_attribute);
-
-        // Check that our required attributes are in the supported one.
-        let found_in_supported =
-            args.internal_mesh.vertex_attribute_ranges.iter().any(|&(id, _)| id == required_attribute);
-
-        assert!(found_in_mesh);
-        assert!(found_in_supported);
-    }
+    // We can just directly use the internal mesh, as every attribute in the skeleton is also in the mesh.
+    check_required_attributes(
+        type_name::<M>(),
+        M::required_attributes().as_ref(),
+        M::supported_attributes().as_ref(),
+        &args.internal_mesh.vertex_attribute_ranges,
+    );
 
     let vertex_attribute_start_offsets = M::supported_attributes().map_to_u32(|&supported_attribute| {
         // We first check the skeleton for the attribute's base offset.
@@ -289,6 +287,20 @@ pub(super) fn object_add_callback<M: Material>(_material: &M, args: ObjectAddCal
     archetype.buffer.use_index(args.handle.idx);
 }
 
+/// Makes sure that all required attributes are in the mesh and the supported attribute list.
+fn check_required_attributes(
+    material: &str,
+    required: &[&VertexAttributeId],
+    supported: &[&VertexAttributeId],
+    mesh: &[(VertexAttributeId, Range<u64>)],
+) {
+    for &attribute in required {
+        let name = attribute.name();
+        assert!(supported.contains(&attribute), "{material} requires {name}, but doesn't list it as supported");
+        assert!(mesh.iter().any(|(id, _)| id == attribute), "{material} requires {name}, but the mesh doesn't have it");
+    }
+}
+
 fn set_object_transform<M: Material>(
     data: &mut WasmVecAny,
     buffer: &mut FreelistDerivedBuffer,
@@ -339,4 +351,39 @@ fn evaluate<M: Material>(
     let data_vec = archetype.data_vec.downcast_slice_mut::<Option<InternalObject<M>>>().unwrap();
 
     archetype.buffer.apply(device, encoder, scatter, |idx| data_vec[idx].as_ref().map(|o| o.inner).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use rend3_types::{VERTEX_ATTRIBUTE_NORMAL, VERTEX_ATTRIBUTE_POSITION};
+
+    use super::check_required_attributes;
+
+    #[test]
+    fn required_attributes_found() {
+        let mesh = [(*VERTEX_ATTRIBUTE_POSITION, 0..12), (*VERTEX_ATTRIBUTE_NORMAL, 12..24)];
+
+        check_required_attributes(
+            "Material",
+            &[&VERTEX_ATTRIBUTE_NORMAL],
+            &[&VERTEX_ATTRIBUTE_POSITION, &VERTEX_ATTRIBUTE_NORMAL],
+            &mesh,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "Material requires normal, but doesn't list it as supported")]
+    fn required_attribute_not_supported() {
+        let mesh = [(*VERTEX_ATTRIBUTE_POSITION, 0..12), (*VERTEX_ATTRIBUTE_NORMAL, 12..24)];
+
+        check_required_attributes("Material", &[&VERTEX_ATTRIBUTE_NORMAL], &[&VERTEX_ATTRIBUTE_POSITION], &mesh);
+    }
+
+    #[test]
+    #[should_panic(expected = "Material requires normal, but the mesh doesn't have it")]
+    fn required_attribute_not_in_mesh() {
+        let mesh = [(*VERTEX_ATTRIBUTE_POSITION, 0..12)];
+
+        check_required_attributes("Material", &[&VERTEX_ATTRIBUTE_NORMAL], &[&VERTEX_ATTRIBUTE_NORMAL], &mesh);
+    }
 }
