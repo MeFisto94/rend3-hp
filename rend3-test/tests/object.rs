@@ -1,9 +1,10 @@
 use anyhow::Context;
 use glam::{camera, Mat4, Quat, Vec3, Vec4};
 use rend3::{
-    types::{Camera, Handedness, ObjectChange},
+    types::{Camera, Handedness, ObjectChange, ObjectHandle},
     util::freelist::FreelistDerivedBuffer,
 };
+use rend3_routine::pbr::PbrMaterial;
 use rend3_test::{no_gpu_return, test_attr, FrameRenderSettings, TestRunner, Threshold};
 
 /// Ensure that duplicate_object doesn't retain the object for an extra frame.
@@ -96,6 +97,48 @@ pub async fn add_and_remove_in_one_frame() -> anyhow::Result<()> {
             Threshold::Mean(0.0),
         )
         .await?;
+
+    Ok(())
+}
+
+/// Ensure that exactly the existing objects are enumerated, in the order of their handles.
+#[test_attr]
+pub async fn enumerate_objects() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+    let check = |objects: &[ObjectHandle]| {
+        let mut expected: Vec<_> = objects.iter().map(|object| object.idx).collect();
+        expected.sort_unstable();
+
+        let data_core = runner.data_core.lock();
+        let enumerated = data_core.object_manager.enumerated_objects::<PbrMaterial>().unwrap();
+        assert_eq!(enumerated.len(), expected.len());
+        assert_eq!(enumerated.map(|(handle, _)| handle.idx).collect::<Vec<_>>(), expected);
+    };
+
+    let material = runner.add_unlit_material(Vec4::ONE);
+    let objects: Vec<_> = (0..100).map(|_| runner.plane(material.clone(), Mat4::IDENTITY)).collect();
+    runner.render_frame(FrameRenderSettings::new()).await?;
+    check(&objects);
+
+    // Removes most of them, which leaves gaps.
+    let mut objects: Vec<_> = objects.into_iter().skip(39).step_by(40).collect();
+    runner.render_frame(FrameRenderSettings::new()).await?;
+    check(&objects);
+
+    // These take indices of the removed ones.
+    objects.push(runner.plane(material, Mat4::IDENTITY));
+    objects.push(runner.duplicate_object(&objects[0], ObjectChange::default()));
+    assert!(objects.iter().all(|object| object.idx < 100));
+    runner.render_frame(FrameRenderSettings::new()).await?;
+    check(&objects);
+
+    objects.clear();
+    runner.render_frame(FrameRenderSettings::new()).await?;
+    check(&objects);
 
     Ok(())
 }

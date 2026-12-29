@@ -3,6 +3,7 @@ use std::{
     ops::Range,
 };
 
+use bit_set::BitSet;
 use bytemuck::Zeroable;
 use encase::ShaderType;
 use glam::{Mat4, Vec3A};
@@ -86,7 +87,8 @@ impl<M: Material> Clone for InternalObject<M> {
 struct ObjectArchetype {
     /// Inner type is Option<InternalObject<M>>
     data_vec: WasmVecAny,
-    object_count: usize,
+    /// Indices of the objects in data_vec. Handles are shared between all archetypes, so most of data_vec can be empty.
+    live: BitSet,
     buffer: FreelistDerivedBuffer,
     set_object_transform: fn(&mut WasmVecAny, &mut FreelistDerivedBuffer, usize, Mat4),
     duplicate_object: fn(&WasmVecAny, usize, ObjectChange) -> Object,
@@ -110,7 +112,7 @@ impl ObjectManager {
         let type_id = TypeId::of::<M>();
         self.archetype.entry(type_id).or_insert_with(|| ObjectArchetype {
             data_vec: WasmVecAny::new::<Option<InternalObject<M>>>(),
-            object_count: 0,
+            live: BitSet::new(),
             buffer: FreelistDerivedBuffer::new::<ShaderObject<M>>(device),
             set_object_transform: set_object_transform::<M>,
             duplicate_object: duplicate_object::<M>,
@@ -180,15 +182,10 @@ impl ObjectManager {
 
         let archetype = self.archetype.get(&type_id)?;
 
-        let iter = archetype
-            .data_vec
-            .downcast_slice::<Option<InternalObject<M>>>()
-            .unwrap()
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, o)| o.as_ref().map(|o| (RawObjectHandle::new(idx), o)));
+        let data_vec = archetype.data_vec.downcast_slice::<Option<InternalObject<M>>>().unwrap();
+        let iter = archetype.live.iter().map(|idx| (RawObjectHandle::new(idx), data_vec[idx].as_ref().unwrap()));
 
-        Some(ExactSizerIterator::new(iter, archetype.object_count))
+        Some(ExactSizerIterator::new(iter, archetype.live.count()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -283,7 +280,7 @@ pub(super) fn object_add_callback<M: Material>(_material: &M, args: ObjectAddCal
         data_vec.resize_with((args.handle.idx + 1).next_power_of_two(), || None);
     }
     data_vec[args.handle.idx] = Some(internal_object);
-    archetype.object_count += 1;
+    archetype.live.insert(args.handle.idx);
     archetype.buffer.use_index(args.handle.idx);
 }
 
@@ -337,7 +334,7 @@ fn remove<M: Material>(archetype: &mut ObjectArchetype, idx: usize) {
     let removed_obj = Option::take(&mut data_vec[idx]);
 
     if removed_obj.is_some() {
-        archetype.object_count -= 1;
+        archetype.live.remove(idx);
         archetype.buffer.drop_index(idx);
     }
 }
