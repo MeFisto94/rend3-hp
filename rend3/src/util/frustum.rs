@@ -145,18 +145,43 @@ impl Frustum {
     }
 
     /// Determins if the sphere is at all inside the frustum.
+    #[inline]
     pub fn contains_sphere(&self, sphere: BoundingSphere) -> bool {
         let neg_radius = -sphere.radius;
 
         let array = [self.left, self.right, self.top, self.bottom, self.near];
 
-        for plane in &array {
-            let inside = plane.distance(sphere.center) >= neg_radius;
-            if !inside {
-                return false;
-            }
-        }
+        // SIMD friendly on purpose: Without an early exit the compiler can test several planes at once.
+        // It needs the inline above to prepare the planes only once for all spheres of a loop.
+        array.iter().fold(true, |inside, plane| inside & (plane.distance(sphere.center) >= neg_radius))
+    }
+}
 
-        true
+#[cfg(test)]
+mod tests {
+    use glam::{camera::lh::proj::directx::perspective_infinite_reverse, Vec3};
+
+    use super::{BoundingSphere, Frustum};
+
+    #[test]
+    fn contains_sphere() {
+        // With 90 degrees the side planes are at x = +-z and y = +-z.
+        let frustum = Frustum::from_matrix(perspective_infinite_reverse(90.0_f32.to_radians(), 1.0, 0.1));
+        let contains = |center, radius| frustum.contains_sphere(BoundingSphere { center, radius });
+
+        assert!(contains(Vec3::new(0.0, 0.0, 10.0), 1.0));
+
+        // Every center is outside, and one of the planes is the farthest away from it.
+        let to_side = 10.0 / 2.0_f32.sqrt();
+        for (center, distance) in [
+            (Vec3::new(-20.0, 0.0, 10.0), to_side),
+            (Vec3::new(20.0, 0.0, 10.0), to_side),
+            (Vec3::new(0.0, 20.0, 10.0), to_side),
+            (Vec3::new(0.0, -20.0, 10.0), to_side),
+            (Vec3::new(0.0, 0.0, -5.0), 5.1),
+        ] {
+            assert!(!contains(center, distance - 0.1), "{center} is too far away");
+            assert!(contains(center, distance + 0.1), "{center} is close enough");
+        }
     }
 }

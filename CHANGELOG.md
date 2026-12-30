@@ -38,6 +38,7 @@ See the [migration guide](MIGRATION.md) for the necessary changes.
 - Upgraded dependent packages to WGPU 30, and appropriate versions of Egui, Winit, glam and encase.
 - rend3: exports the `wgpu`, `encase`, `glam` and `wgpu_profiler` that it uses.
 - rend3: the GpuDriven profile only requires the features that rend3 uses.
+- rend3: the frustum test of the objects is SIMD friendly.
 - rend3-framework: uses winit's `ApplicationHandler`. The `App` trait stays the same.
 ### Fixes
 - rend3: adding a mesh while another one is deleted could remove the new mesh instead.
