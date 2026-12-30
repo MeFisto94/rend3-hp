@@ -44,6 +44,7 @@ See the [migration guide](MIGRATION.md) for the necessary changes.
 - rend3: adding a mesh while another one is deleted could remove the new mesh instead.
 - rend3: the time to move objects grew with the square of their number.
 - rend3: every pass looked at the places of all objects, also of those with other material types.
+- rend3: a moved object was sorted by its origin instead of the center of its bounding sphere, so transparent objects could be blended in the wrong order.
 - rend3: directional lights that point straight up or down had no valid shadow map.
 - rend3: panics when a material requires an attribute that it doesn't list as supported. The check tested the mesh instead.
 - rend3: render targets with a `depth` of more than one only had one layer.

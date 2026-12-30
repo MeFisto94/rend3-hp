@@ -1,6 +1,6 @@
 use anyhow::Context;
 use glam::{Mat4, Quat, Vec3, Vec4};
-use rend3::types::{Camera, Handedness};
+use rend3::types::{Camera, Handedness, MeshBuilder, Object, ObjectMeshKind};
 use rend3_test::{no_gpu_return, test_attr, FrameRenderSettings, TestRunner, Threshold};
 
 /// Ensure that transparency is ordered correctly
@@ -86,6 +86,51 @@ pub async fn blending_order() -> anyhow::Result<()> {
             assert!(b > g && g > r && r > 0, "wrong blending, order {order:?}, frame {frame}: {:?}", [r, g, b]);
             assert_eq!(*expected.get_or_insert([r, g, b]), [r, g, b], "order {order:?}, frame {frame}");
         }
+    }
+
+    Ok(())
+}
+
+/// Moving an object must not change what it is sorted by. This needs a mesh that isn't at the origin of its object.
+#[test_attr]
+pub async fn blending_order_after_move() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+    runner.set_camera_data(Camera {
+        projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
+        view: Mat4::IDENTITY,
+    });
+
+    let scale = Mat4::from_scale(Vec3::new(-0.5, 0.5, 0.5));
+
+    // The object is at the camera, but its mesh is behind the other object.
+    let mesh = MeshBuilder::new(
+        [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)].map(|(x, y)| Vec3::new(x, y, 1.5)).to_vec(),
+        Handedness::Left,
+    )
+    .with_indices(vec![0, 2, 1, 0, 3, 2])
+    .build()?;
+    let far = runner.add_object(Object {
+        mesh_kind: ObjectMeshKind::Static(runner.add_mesh(mesh)?),
+        material: runner.add_transparent_material(Vec4::new(1.0, 0.0, 0.0, 0.5)),
+        transform: scale,
+    });
+    let _near = runner.plane(
+        runner.add_transparent_material(Vec4::new(0.0, 1.0, 0.0, 0.5)),
+        Mat4::from_translation(Vec3::new(0.0, 0.0, 0.25)) * scale,
+    );
+
+    for moved in [false, true] {
+        if moved {
+            runner.set_object_transform(&far, scale);
+        }
+
+        let image = runner.render_frame(FrameRenderSettings::new()).await?;
+        let [r, g, b, _] = image.get_pixel(image.width() / 2, image.height() / 2).0;
+        assert!(g > r && r > 0, "wrong blending, moved: {moved}: {:?}", [r, g, b]);
     }
 
     Ok(())
