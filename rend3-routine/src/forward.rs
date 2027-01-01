@@ -300,6 +300,7 @@ where
             }
             sorted_objects.push((
                 ObjectSortingKey {
+                    layer: sorting.layer,
                     bind_group_index,
                     distance: OrderedFloat(distance_sq),
                     sorting_reason: sorting.reason,
@@ -319,6 +320,7 @@ where
 
 #[derive(Debug, Clone, Copy, Eq)]
 pub(super) struct ObjectSortingKey {
+    pub layer: i8,
     pub bind_group_index: TextureBindGroupIndex,
     pub distance: OrderedFloat<f32>,
     pub sorting_reason: SortingReason,
@@ -338,6 +340,10 @@ impl PartialOrd for ObjectSortingKey {
 
 impl Ord for ObjectSortingKey {
     fn cmp(&self, other: &Self) -> Ordering {
+        match self.layer.cmp(&other.layer) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
         match self.sorting_reason.cmp(&other.sorting_reason) {
             Ordering::Equal => {}
             ord => return ord,

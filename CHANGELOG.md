@@ -39,6 +39,7 @@ See the [migration guide](MIGRATION.md) for the necessary changes.
 - rend3: exports the `wgpu`, `encase`, `glam` and `wgpu_profiler` that it uses.
 - rend3: the GpuDriven profile only requires the features that rend3 uses.
 - rend3: the frustum test of the objects is SIMD friendly.
+- rend3: materials can set a `layer` in their `Sorting`, which comes before the distance. `PbrMaterial` has it as `sort_layer`, for example for decals that have to be below smoke.
 - rend3-framework: uses winit's `ApplicationHandler`. The `App` trait stays the same.
 ### Fixes
 - rend3: adding a mesh while another one is deleted could remove the new mesh instead.

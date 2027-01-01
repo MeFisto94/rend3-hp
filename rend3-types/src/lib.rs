@@ -994,18 +994,24 @@ pub struct TextureFromTexture {
 }
 
 /// Description of how this object should be sorted.
+///
+/// Objects are only sorted against those with the same material type and [`Material::key`].
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct Sorting {
+    /// Whether the distance or the textures matter more within a layer.
     pub reason: SortingReason,
+    /// Which distance comes first within a layer.
     pub order: SortingOrder,
+    /// Lower layers are rendered first, no matter the distance. The default is 0.
+    pub layer: i8,
 }
 
 impl Sorting {
     /// Default sorting for opaque and cutout objects
-    pub const OPAQUE: Self = Self { reason: SortingReason::Optimization, order: SortingOrder::FrontToBack };
+    pub const OPAQUE: Self = Self { reason: SortingReason::Optimization, order: SortingOrder::FrontToBack, layer: 0 };
 
     /// Default sorting for any objects using blending
-    pub const BLENDING: Self = Self { reason: SortingReason::Requirement, order: SortingOrder::BackToFront };
+    pub const BLENDING: Self = Self { reason: SortingReason::Requirement, order: SortingOrder::BackToFront, layer: 0 };
 }
 
 /// Reason why object need sorting

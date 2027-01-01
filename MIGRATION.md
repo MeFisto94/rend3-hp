@@ -36,6 +36,7 @@ The patch of `range-alloc` in `[patch.crates-io]` is no longer needed.
 | `LimitType::PushConstantSize`                            | `LimitType::ImmediateSize`                                   |
 | `LimitType::MaxInterStageShaderComponents`               | `LimitType::MaxInterStageShaderVariables`                    |
 | `LimitType::{MinSubgroupSize, MaxSubgroupSize}`          | removed, not a limit any more                                |
+| `Sorting { reason, order }`                              | `Sorting { reason, order, layer: 0 }`                        |
 | `encase::StorageBuffer::new(&mut *mapping)`              | `encase::StorageBuffer::new(WriteOnlyBuffer(mapping.slice(..)))`, from `rend3::util::write_only` |
 
 The GpuDriven profile no longer requires the features that rend3 doesn't use: push constants, multi draw indirect (count)

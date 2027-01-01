@@ -794,6 +794,7 @@ pub fn load_default_material(renderer: &Arc<Renderer>) -> types::MaterialHandle 
         uv_transform1: Mat3::IDENTITY,
         unlit: false,
         sample_type: pbr::SampleType::Linear,
+        sort_layer: 0,
     })
 }
 

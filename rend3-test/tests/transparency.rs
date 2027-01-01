@@ -1,6 +1,7 @@
 use anyhow::Context;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use rend3::types::{Camera, Handedness, MeshBuilder, Object, ObjectMeshKind};
+use rend3_routine::pbr::{AlbedoComponent, PbrMaterial, Transparency};
 use rend3_test::{no_gpu_return, test_attr, FrameRenderSettings, TestRunner, Threshold};
 
 /// Ensure that transparency is ordered correctly
@@ -131,6 +132,50 @@ pub async fn blending_order_after_move() -> anyhow::Result<()> {
         let image = runner.render_frame(FrameRenderSettings::new()).await?;
         let [r, g, b, _] = image.get_pixel(image.width() / 2, image.height() / 2).0;
         assert!(g > r && r > 0, "wrong blending, moved: {moved}: {:?}", [r, g, b]);
+    }
+
+    Ok(())
+}
+
+/// The layer of a material comes before the distance to the camera.
+#[test_attr]
+pub async fn blending_order_of_layers() -> anyhow::Result<()> {
+    let iad = no_gpu_return!(rend3::create_iad(None, None, None, None).await)
+        .context("InstanceAdapterDevice creation failed")?;
+
+    let runner = TestRunner::builder().iad(iad.clone()).handedness(Handedness::Left).build().await?;
+
+    runner.set_camera_data(Camera {
+        projection: rend3::types::CameraProjection::Raw(Mat4::IDENTITY),
+        view: Mat4::IDENTITY,
+    });
+
+    let plane = |color: Vec3, depth: f32, sort_layer: i8| {
+        let material = runner.add_material(PbrMaterial {
+            albedo: AlbedoComponent::Value(color.extend(0.5)),
+            unlit: true,
+            transparency: Transparency::Blend,
+            sort_layer,
+            ..Default::default()
+        });
+        runner.plane(
+            material,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, depth)) * Mat4::from_scale(Vec3::new(-0.5, 0.5, 0.5)),
+        )
+    };
+
+    for (far_layer, near_layer) in [(0, 0), (-1, 0), (0, 1), (1, 0), (0, -1)] {
+        let _far = plane(Vec3::X, 0.75, far_layer);
+        let _near = plane(Vec3::Y, 0.25, near_layer);
+
+        let image = runner.render_frame(FrameRenderSettings::new()).await?;
+        let [r, g, b, _] = image.get_pixel(image.width() / 2, image.height() / 2).0;
+        let far_is_on_top = far_layer > near_layer;
+        assert!(
+            r.min(g) > 0 && (r > g) == far_is_on_top,
+            "wrong blending, layers {far_layer} and {near_layer}: {:?}",
+            [r, g, b]
+        );
     }
 
     Ok(())

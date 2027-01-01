@@ -471,6 +471,8 @@ pub struct PbrMaterial {
     // TODO: Make unlit a different shader entirely.
     pub unlit: bool,
     pub sample_type: SampleType,
+    /// See [`Sorting::layer`]. For example -1 for decals, so that they are below all other blended objects.
+    pub sort_layer: i8,
 }
 
 impl Material for PbrMaterial {
@@ -499,7 +501,7 @@ impl Material for PbrMaterial {
     }
 
     fn sorting(&self) -> Sorting {
-        TransparencyType::from(self.transparency).to_sorting()
+        Sorting { layer: self.sort_layer, ..TransparencyType::from(self.transparency).to_sorting() }
     }
 
     fn to_textures(&self) -> Self::TextureArrayType {
